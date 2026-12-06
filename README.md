@@ -18,7 +18,7 @@ A mobile-friendly, two-agent task generation and evaluation pipeline that works 
 - `.github/workflows/run.yml` — GitHub Actions workflow to run the pipeline and commit generated artifacts back to the repository[cite: 6, 11].
 
 ## Quick Start (Web Front End — Recommended on Mobile / Codespaces)
-1. Open the repository in a cloud workspace with a terminal (such as **GitHub Codespaces** or **Google Cloud Shell**)[cite: 5, 13].
+1. Open the repository in a cloud workspace with a terminal (such as **GitHub Codespaces**)[cite: 5, 13].Start the web server by typing (**python3 server.py**) in the terminal and pressing Enter. 
 2. *(Optional, for `pallets/click` Docker validation)* Install Harbor and `pytest`:
    ```bash
    pip install "harbor==0.25.*" pytest
