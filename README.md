@@ -42,24 +42,16 @@ Validation Layer: Runs repository checks, oracle checks, and mutation testing.
 AI Evaluator: Tests AI-generated solutions against the generated tasks using a judge model.
 
 📁 Project Structure
-Public GitHub Repo URL + One-Time BYOK Key (in memory)
-        │
-        ▼
-[SCAN] Repo clone & source digest
-        │
-        ├── pallets/click ──▶ [BASELINE] Docker (--network none) ──▶ Harbor 0.25.x (nop / oracle / mutation / grade.py)
-        │
-        └── Other repos   ──▶ Dataset mode (skip offline Click Docker baseline)
-                                      │
-                                      ▼
-                     [AGENT 1] Feature drafts + edits + tests
-                                      │
-                                      ▼
-                     [AGENT 2] QA review / repair & [CHECK] filters
-                                      │
-                                      ▼
-                     [AI TEST] Solver evaluation & [DONE] results
+flowchart TD
+    A["Public GitHub Repo URL + One-Time BYOK Key (in memory)"] --> B["[SCAN] Repo clone & source digest"]
 
+    B -->|"pallets/click"| C["[BASELINE] Docker (--network none)"]
+    C --> D["Harbor 0.25.x (nop / oracle / mutation / grade.py)"]
+
+    B -->|"Other repos"| E["Dataset mode (skip offline Click Docker baseline)"]
+    E --> F["[AGENT 1] Feature drafts + edits + tests"]
+    F --> G["[AGENT 2] QA review / repair & [CHECK] filters"]
+    G --> H["[AI TEST] Solver evaluation & [DONE] results"]
 🚀 Quick Start
 1. Start the Server
 bash
