@@ -5,7 +5,7 @@ on:
       repo:         {description: "Repo URL (pallets/click)", default: "https://github.com/pallets/click"}
       ref:          {description: "Release tag or commit (blank = latest tag)", default: ""}
       count:        {description: "Number of tasks", default: "5"}
-      gen_model:    {description: "Agent 1 model", default: "gemini-2.5-flash"}
+      gen_model:    {description: "Agent 1 model", default: "gemini-3.6-flash"}
       verify_model: {description: "Agent 2 model (blank = same)", default: ""}
       test_model:   {description: "AI under test (blank = same)", default: ""}
 permissions: {contents: write}
