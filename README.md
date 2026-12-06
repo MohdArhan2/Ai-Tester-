@@ -42,10 +42,8 @@ Validation Layer: Runs repository checks, oracle checks, and mutation testing.
 AI Evaluator: Tests AI-generated solutions against the generated tasks using a judge model.
 
 📁 Project Structure
-
 ```mermaid
-Repository layout:
-
+text
 repo-bench/
 ├── app.py                  # Core pipeline and task generation
 ├── server.py               # Web server and BYOK handling
@@ -62,7 +60,6 @@ repo-bench/
     └── tasks/
         └── task_N/         # Generated Harbor task packages
 ```
-
 🚀 Quick Start
 1. Start the Server
 bash
