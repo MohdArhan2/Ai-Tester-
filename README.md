@@ -43,7 +43,6 @@ AI Evaluator: Tests AI-generated solutions against the generated tasks using a j
 📁 Project Structure
 ```mermaid
 repo-bench/
-│
 ├── app.py                  # Core pipeline and task generation
 ├── server.py               # Web server and BYOK handling
 ├── index.html              # Mobile-friendly web interface
@@ -58,6 +57,7 @@ repo-bench/
 └── out/
     └── tasks/
         └── task_N/         # Generated Harbor task packages
+
 ```
 🚀 Quick Start
 1. Start the Server
