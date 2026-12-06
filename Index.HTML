@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Repo Task Factory</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1f;--card:#f3f4f7;--bd:#d3d6de;--ac:#2557d6;--acfg:#fff;--ok:#157f3b;--bad:#b3261e;--log:#0e0f13;--logfg:#d9dbe3}
+@media (prefers-color-scheme:dark){:root{--bg:#14151a;--fg:#ececf1;--card:#1e2027;--bd:#33363f;--ac:#7aa2ff;--acfg:#10131c;--ok:#5fd68a;--bad:#ff8a80;--log:#090a0d}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:760px;margin-inline:auto}
+h1{font-size:1.4rem;margin:.2em 0}h2{font-size:1.1rem;margin:1.4em 0 .4em}
+p.note{font-size:.9rem;opacity:.8;margin:.3em 0 1em}
+label{display:block;margin-top:12px;font-weight:600;font-size:.95rem}
+input,select,button{width:100%;padding:11px;margin-top:4px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
+button{background:var(--ac);color:var(--acfg);font-weight:700;border:0;margin-top:18px;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+details{margin-top:14px;border:1px solid var(--bd);border-radius:8px;padding:8px 12px;background:var(--card)}
+summary{cursor:pointer;font-weight:600}
+pre{margin:6px 0;padding:10px;border-radius:8px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;font:.82rem/1.4 ui-monospace,monospace}
+#log{background:var(--log);color:var(--logfg);max-height:340px;overflow-y:auto}
+.card{border:1px solid var(--bd);border-radius:10px;padding:12px;margin:12px 0;background:var(--card)}
+.card pre{background:var(--bg)}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.78rem;font-weight:700;border:1px solid currentColor;margin-right:6px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<h1>Repo Task Factory</h1>
+<p class="note">Paste a public GitHub repo and a free AI key. Your key is sent only for this one run, is never saved, and you must enter it again next time.</p>
+
+<form id="form" autocomplete="off">
+  <label>GitHub repo URL
+    <input id="url" type="text" placeholder="https://github.com/pallets/click" required>
+  </label>
+  <label>Free AI provider
+    <select id="provider">
+      <option value="gemini">Google Gemini (free tier)</option>
+      <option value="openrouter">OpenRouter (free models)</option>
+      <option value="groq">Groq (free tier)</option>
+      <option value="custom">Other (type the endpoint below)</option>
+    </select>
+  </label>
+  <label>Endpoint (OpenAI-compatible)
+    <input id="endpoint" type="text" required>
+  </label>
+  <label>API key (used once, never stored)
+    <input id="key" type="password" autocomplete="off" placeholder="paste your free API key" required>
+  </label>
+  <label>Agent 1 model (writes the tasks)
+    <input id="model" type="text" value="gemini-2.5-flash" required>
+  </label>
+  <label>Number of tasks (1-8)
+    <input id="count" type="number" min="1" max="8" value="3" required>
+  </label>
+
+  <details>
+    <summary>Advanced: use a different model or key for agent 2 and the AI under test</summary>
+    <p class="note">Leave blank to reuse agent 1's endpoint, key and model. A different model for agent 2 catches more mistakes.</p>
+    <label>Agent 2 model (checks the tasks)<input id="ver_model" type="text"></label>
+    <label>Agent 2 endpoint<input id="ver_endpoint" type="text"></label>
+    <label>Agent 2 API key<input id="ver_key" type="password" autocomplete="off"></label>
+    <label>AI under test: model<input id="sut_model" type="text"></label>
+    <label>AI under test: endpoint<input id="sut_endpoint" type="text"></label>
+    <label>AI under test: API key<input id="sut_key" type="password" autocomplete="off"></label>
+  </details>
+
+  <button id="go" type="submit">Build the dataset</button>
+</form>
+
+<h2>Live working log</h2>
+<pre id="log">Waiting to start...</pre>
+<h2>Results</h2>
+<div id="results"><p class="note">Nothing yet.</p></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PRESETS = {
+  gemini: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+  openrouter: "https://openrouter.ai/api/v1/chat/completions",
+  groq: "https://api.groq.com/openai/v1/chat/completions",
+  custom: ""
+};
+$("endpoint").value = PRESETS.gemini;
+$("provider").onchange = () => { $("endpoint").value = PRESETS[$("provider").value]; };
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function addLog(line) {
+  const l = $("log");
+  l.textContent += line + "\n";
+  l.scrollTop = l.scrollHeight;
+}
+function finish() { $("go").disabled = false; }
+
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const ids = ["url","endpoint","key","model","count","ver_model","ver_endpoint","ver_key","sut_model","sut_endpoint","sut_key"];
+  const body = {};
+  ids.forEach(i => body[i] = $(i).value.trim());
+  ["key","ver_key","sut_key"].forEach(i => { $(i).value = ""; });   // keys leave the page immediately
+  $("go").disabled = true;
+  $("log").textContent = "Starting...\n";
+  $("results").replaceChildren();
+  try {
+    const r = await fetch("/start", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const j = await r.json();
+    if (!r.ok) { addLog("[ERROR] " + j.error); return finish(); }
+    stream(j.job);
+  } catch (e) { addLog("[ERROR] could not reach the server"); finish(); }
+};
+
+function stream(job) {
+  const es = new EventSource("/stream?job=" + encodeURIComponent(job));
+  es.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.log) addLog(m.log);
+    if (m.done) { es.close(); addLog("[FINISHED]"); render(m.result); finish(); }
+    if (m.error) { es.close(); addLog("[ERROR] " + m.error); finish(); }
+  };
+}
+
+function badge(text, good) { return el("span", text, "tag " + (good ? "ok" : "bad")); }
+
+function render(res) {
+  const root = $("results");
+  const m = res.meta;
+  root.append(el("p", `${m.repo} at commit ${m.sha.slice(0, 10)}. ` +
+    (res.mode === "harbor" ? "Docker-validated Harbor tasks." : "Dataset only: this repo has no Docker setup, so the AI test was graded by a judge model.") +
+    ` ${res.tasks.length} verified, ${res.rejected} rejected.`, "note"));
+  res.tasks.forEach(t => {
+    const c = el("div", undefined, "card");
+    const head = el("div");
+    head.append(el("strong", `${t.id}: ${t.title || ""}`), el("br"), el("span", t.category || "", "tag"));
+    if (t.validation) head.append(badge(t.validation.ok ? "validated" : "failed validation", t.validation.ok));
+    c.append(head, el("p", "Problem (what the AI sees):"), el("pre", t.instruction),
+             el("p", "Reference answer:"), el("pre", t.reference));
+    if (t.issues && t.issues.length) c.append(el("p", "Agent 2 notes: " + t.issues.join("; "), "note"));
+    if (t.validation) c.append(el("p", `Checks: no solution=${t.validation.nop}, reference=${t.validation.oracle}, broken solution=${t.validation.mutation}`, "note"));
+    const a = t.ai || {};
+    if (t.ai_answer) {
+      const solved = a.reward === 1 || a.pass === true;
+      const h = el("p", "AI under test: ");
+      h.append(badge(solved ? "solved" : "not solved", solved));
+      if (a.reward !== undefined) h.append(el("span", `reward ${a.reward}`));
+      if (a.reason) h.append(el("span", a.reason));
+      c.append(h, el("pre", t.ai_answer));
+    }
+    root.append(c);
+  });
+}
+</script>
+</body>
+</html>
