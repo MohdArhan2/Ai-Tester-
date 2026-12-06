@@ -13,7 +13,7 @@ from grade import parse
 
 E = os.environ
 DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.6-flash"
 CFG, LOG = {}, print          # CFG lives in memory only; LOG is replaced by the web server
 OUT, DATA = Path("out"), Path("data")
 NAMES = {"gen": "agent 1", "ver": "agent 2", "sut": "AI under test"}
