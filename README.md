@@ -43,22 +43,23 @@ AI Evaluator: Tests AI-generated solutions against the generated tasks using a j
 
 📁 Project Structure
 ```mermaid
-text
-repo-bench/
-├── app.py                  # Core pipeline and task generation
-├── server.py               # Web server and BYOK handling
-├── index.html              # Mobile-friendly web interface
-├── grade.py                # Harbor verification and grading
-├── run.yml                 # GitHub Actions workflow
-│
-├── data/
-│   ├── draft_dataset.json  # Generated draft tasks
-│   ├── final_dataset.json  # Verified feature dataset
-│   └── ai_answers.jsonl    # AI evaluation results
-│
-└── out/
-    └── tasks/
-        └── task_N/         # Generated Harbor task packages
+Public GitHub Repo URL + One-Time BYOK Key (in memory)
+        │
+        ▼
+[SCAN] Repo clone & source digest
+        │
+        ├── pallets/click ──▶ [BASELINE] Docker (--network none) ──▶ Harbor 0.25.x (nop / oracle / mutation / grade.py)
+        │
+        └── Other repos   ──▶ Dataset mode (skip offline Click Docker baseline)
+                                      │
+                                      ▼
+                     [AGENT 1] Feature drafts + edits + tests
+                                      │
+                                      ▼
+                     [AGENT 2] QA review / repair & [CHECK] filters
+                                      │
+                                      ▼
+                     [AI TEST] Solver evaluation & [DONE] results
 ```
 🚀 Quick Start
 1. Start the Server
