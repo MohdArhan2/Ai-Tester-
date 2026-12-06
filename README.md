@@ -42,6 +42,8 @@ Validation Layer: Runs repository checks, oracle checks, and mutation testing.
 AI Evaluator: Tests AI-generated solutions against the generated tasks using a judge model.
 
 📁 Project Structure
+
+```mermaid
 flowchart TD
     A["Public GitHub Repo URL + One-Time BYOK Key (in memory)"] --> B["[SCAN] Repo clone & source digest"]
 
@@ -52,6 +54,8 @@ flowchart TD
     E --> F["[AGENT 1] Feature drafts + edits + tests"]
     F --> G["[AGENT 2] QA review / repair & [CHECK] filters"]
     G --> H["[AI TEST] Solver evaluation & [DONE] results"]
+```
+
 🚀 Quick Start
 1. Start the Server
 bash
