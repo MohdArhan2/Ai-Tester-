@@ -40,8 +40,12 @@ Agent 1 — Task Generator: Analyzes the repository and creates feature-based co
 Agent 2 — Quality Reviewer: Reviews generated tasks and performs quality assurance before evaluation.
 Validation Layer: Runs repository checks, oracle checks, and mutation testing.
 AI Evaluator: Tests AI-generated solutions against the generated tasks using a judge model.
+
 📁 Project Structure
+
 ```mermaid
+Repository layout:
+
 repo-bench/
 ├── app.py                  # Core pipeline and task generation
 ├── server.py               # Web server and BYOK handling
@@ -57,8 +61,8 @@ repo-bench/
 └── out/
     └── tasks/
         └── task_N/         # Generated Harbor task packages
-
 ```
+
 🚀 Quick Start
 1. Start the Server
 bash
