@@ -5,36 +5,43 @@ Turn any public GitHub repository into an AI-powered coding benchmark.
 
 Repo-Bench automatically analyzes repositories, generates coding tasks, validates solutions, and evaluates AI-generated code through an intelligent two-agent pipeline.
 
-✨ Key Features
-🌐 Any Public Repository — Automatically clones and analyzes public GitHub repositories to identify coding features and generate tasks.
-🤖 Two-Agent Pipeline — Generates coding tasks, reference solutions, and tests, followed by an independent quality review.
-🐳 Harbor Integration — Docker-based task validation and grading for pallets/click using Harbor 0.25.x.
-📊 Dataset Generation — Creates verified feature datasets for other public repositories.
-🔑 BYOK Support — Bring your own API key with support for Gemini, OpenRouter, Groq, and compatible endpoints.
-📡 Live Streaming Logs — Monitor repository scanning, task generation, validation, and AI evaluation in real time.
-📱 Mobile-Friendly Interface — Run and monitor the entire pipeline through a responsive web interface.
+✨ Features
+Any Public Repository: Automatically clones and analyzes public GitHub repositories to identify coding features and generate tasks.
+Two-Agent Pipeline: Agent 1 generates coding tasks, reference solutions, and tests. Agent 2 independently reviews their quality.
+Harbor Integration: Docker-based validation and grading for pallets/click using Harbor 0.25.x.
+Dataset Generation: Creates draft and verified datasets for other public repositories.
+BYOK Support: Bring your own API key with support for Gemini, OpenRouter, Groq, and compatible endpoints.
+Live Streaming Logs: Monitor repository scanning, task generation, validation, and AI evaluation in real time.
+Mobile-Friendly UI: Run and monitor the entire pipeline through a responsive browser interface.
+Privacy-Focused API Handling: API keys are kept in memory during execution and scrubbed from logs.
 🔄 How It Works
 
-Repo-Bench follows an automated workflow from repository analysis to AI-powered evaluation.
+Repo-Bench transforms a public GitHub repository into coding tasks and evaluates AI-generated solutions through a two-agent workflow.
 
-mermaid
+```mermaid
 flowchart TD
-    A["GitHub Repository URL"] --> B["Clone and Scan"]
-    B --> C["Agent 1: Generate Tasks"]
-    C --> D["Agent 2: Review Tasks"]
+    A["GitHub Repository URL"] --> B["Clone and Scan Repository"]
+    B --> C["Agent 1: Task Generation"]
+    C --> D["Agent 2: Quality Review"]
     D --> E{"Repository Type"}
 
-    E -->|pallets/click| F["Harbor Docker Validation"]
+    E -->|pallets/click| F["Harbor Task Builder"]
     E -->|Other Repositories| G["Dataset Generation"]
 
     F --> H["AI Solution Evaluation"]
     G --> H
 
     H --> I["Judge Model"]
-    I --> J["Results and Live Logs"]
-
+    I --> J["Evaluation Results"]
+    J --> K["Live Logs and Output"]
+```
+🧠 Two-Agent Architecture
+Agent 1 — Task Generator: Analyzes the repository and creates feature-based coding tasks with reference solutions and tests.
+Agent 2 — Quality Reviewer: Reviews generated tasks and performs quality assurance before evaluation.
+Validation Layer: Runs repository checks, oracle checks, and mutation testing.
+AI Evaluator: Tests AI-generated solutions against the generated tasks using a judge model.
 📁 Project Structure
-text
+```mermaid
 repo-bench/
 │
 ├── app.py                  # Core pipeline and task generation
@@ -44,13 +51,14 @@ repo-bench/
 ├── run.yml                 # GitHub Actions workflow
 │
 ├── data/
-│   ├── draft_dataset.json
-│   ├── final_dataset.json
-│   └── ai_answers.jsonl
+│   ├── draft_dataset.json  # Generated draft tasks
+│   ├── final_dataset.json  # Verified feature dataset
+│   └── ai_answers.jsonl    # AI evaluation results
 │
 └── out/
-    └── tasks/              # Generated Harbor task packages
-
+    └── tasks/
+        └── task_N/         # Generated Harbor task packages
+```
 🚀 Quick Start
 1. Start the Server
 bash
@@ -64,9 +72,10 @@ Open the forwarded server port in your browser.
 Enter a public GitHub repository URL.
 Provide your own AI API key.
 Select your preferred AI model.
-4. Run and Monitor
+Start the pipeline.
+4. Monitor Execution
 
-Start the pipeline and follow its progress through live streaming logs.
+Follow live streaming logs as Repo-Bench scans the repository, generates tasks, performs validation, and evaluates AI solutions.
 
 🐳 Optional: Harbor Validation
 
@@ -78,22 +87,28 @@ pip install "harbor==0.25.*" pytest
 🛠️ Tech Stack
 Component	Technology
 Backend	Python
-Frontend	HTML, Tailwind CSS, Marked.js
-AI Models	Gemini and compatible API providers
+Frontend	HTML5, Tailwind CSS, Marked.js
+AI Models	Gemini and compatible models
 AI Providers	OpenRouter, Groq
 Validation	Docker, Harbor 0.25.x, pytest
-Streaming	Server-Sent Events (SSE)
+Communication	Server-Sent Events (SSE)
 Automation	GitHub Actions
 🎯 Vision
 
 Making coding benchmarks easier to generate, validate, and evaluate.
 
-Repo-Bench combines real-world repositories, multi-agent task generation, and AI-powered testing to simplify automated coding evaluation.
+Repo-Bench combines real-world repositories, multi-agent task generation, automated testing, and AI-powered evaluation to simplify coding benchmark creation.
 
+🔮 Future Improvements
+Support for additional programming languages and repositories.
+Improved task generation and test coverage.
+More AI providers and model configurations.
+Advanced evaluation reports and analytics.
+Expanded automated validation and benchmarking.
 👨‍💻 Author
 
 Mohd Arhan
 
-📜 License
+📄 License
 
-This project is licensed under the MIT License.
+MIT License
