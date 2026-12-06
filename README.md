@@ -1,7 +1,7 @@
-# 🚀 Repo-Bench
+# 🚀 **AI Tester**
 **Dynamic GitHub Coding Task Factory & BYOK AI Tester**
 
-Turn any public GitHub repository into an AI-powered coding benchmark. Repo-Bench automatically analyzes repositories, generates coding tasks, validates solutions, and evaluates AI-generated code through an intelligent two-agent pipeline.
+Turn any public GitHub repository into an AI-powered coding benchmark. **AI Tester** automatically analyzes repositories, generates coding tasks, validates solutions, and evaluates AI-generated code through an intelligent two-agent pipeline.
 
 ---
 
@@ -20,7 +20,7 @@ Turn any public GitHub repository into an AI-powered coding benchmark. Repo-Benc
 
 ## 🔄 How It Works
 
-Repo-Bench transforms a public GitHub repository into coding tasks and evaluates AI-generated solutions through a two-agent workflow.
+**AI Tester** transforms a public GitHub repository into coding tasks and evaluates AI-generated solutions through a two-agent workflow.
 
 ```mermaid
 flowchart TD
@@ -64,17 +64,6 @@ flowchart TD
 | `frontend/` | HTML5, Tailwind CSS, and Marked.js web UI with live SSE logs |
 | `datasets/` | Generated draft and verified benchmark datasets |
 
-```mermaid
-flowchart LR
-    Root["Repo-Bench/"]
-    Root --> Server["server.py"]
-    Root --> Agents["agents/ (Agent 1 & Agent 2)"]
-    Root --> Validation["validation/ (Checks, Mutation, Harbor)"]
-    Root --> Evaluator["evaluator/ (AI & Judge Model)"]
-    Root --> Frontend["frontend/ (Web UI & SSE Logs)"]
-    Root --> Datasets["datasets/ (Draft & Verified)"]
-```
-
 ---
 
 ## 🚀 Quick Start
@@ -84,7 +73,7 @@ flowchart LR
 | **1. Start the Server** | Launch the backend service | `python3 server.py` |
 | **2. Open the Web Interface** | Access the UI in your browser | Open the forwarded server port in your browser. |
 | **3. Configure Your Run** | Set up inputs and start | Enter a public GitHub repository URL, provide your own AI API key, select your preferred AI model, and start the pipeline. |
-| **4. Monitor Execution** | Track progress in real time | Follow live streaming logs as Repo-Bench scans the repository, generates tasks, performs validation, and evaluates AI solutions. |
+| **4. Monitor Execution** | Track progress in real time | Follow live streaming logs as **AI Tester** scans the repository, generates tasks, performs validation, and evaluates AI solutions. |
 
 ---
 
