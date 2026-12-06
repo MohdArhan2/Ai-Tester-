@@ -1,23 +1,24 @@
-# repo-bench: Track 1 Coding Task Factory (pallets/click)
-Reads a clean clone of `pallets/click` at a starting commit and produces 5 Harbor 0.25.x feature tasks, validates them, and scores an AI on them.
+# repo-bench: Dynamic GitHub Coding Task Factory & BYOK AI Tester
 
-**Pipeline** (`app.py`, Python stdlib only; every task runs on click's own Python/pytest inside Docker)
-1. `gen` — builds the task image at the starting commit and runs click's existing suite offline (`--network none`); it must fully pass. Agent 1 proposes features, then writes search/replace edits + hidden tests. Edits are applied to the real clone and diffed with git, so `solution.patch` is always well-formed. Free checks drop bad drafts (edits don't apply, syntax errors, network in tests, parametrized tests). Agent 2 reviews survivors in one call (approve / fix / drop). Tasks are spread across categories. Rejections and reasons go to `data/rejected.json`.
-2. `check` — `harbor run` with `nop` (must be 0.0), `oracle` (must be 1.0) and a mutation of `solution.patch` (must be < 1.0).
-3. `test` — the AI under test writes edits per task; Harbor grades them with the same hidden tests.
+A mobile-friendly, two-agent task generation and evaluation pipeline that works on **any public GitHub repository URL**—producing verified coding feature tasks, datasets, and AI solver evaluations—with full **Docker/Harbor 0.25.x** validation support for `pallets/click`[cite: 3, 5, 9].
 
-Reward (`tests/grade.py`): 0.0 if any regression test fails, otherwise the share of passing feature tests.
+## Key Features
+- **Works With Any Public GitHub URL:** Clones and scans the repository you provide, dynamically adapting feature ideas, reference solutions, and tests to that codebase[cite: 3, 9].
+  - **`pallets/click` (Harbor Mode):** Builds an offline Docker baseline (`--network none`), exports complete Harbor `0.25.x` task packages (`out/tasks/task_N/`), runs `nop`, `oracle`, and mutation checks, and grades AI solutions inside Docker.
+  - **All Other Public GitHub Repos (Dataset Mode):** Generates verified feature datasets (`data/draft_dataset.json`, `data/final_dataset.json`), runs a two-agent QA review, and evaluates AI solutions with a judge model (`data/ai_answers.json`)[cite: 3, 9].
+- **Bring Your Own Key (BYOK — One-Time Use Only):** Enter your free AI API key in the web UI (`server.py` + `index.html`) per run[cite: 8, 9]. Keys stay strictly in memory during that active run, are scrubbed from logs, and are never written to disk or Git[cite: 8, 9].
+- **Live Streaming Logs:** Streams real-time progress (`[SCAN]`, `[AGENT 1]`, `[AGENT 2]`, `[CHECK]`, `[AI TEST]`, `[DONE]`) directly to your browser while running[cite: 3, 8, 9].
+- **Free AI Agent Defaults:** Configured out of the box for Google Gemini's OpenAI-compatible endpoint using `gemini-3.6-flash`, with optional overrides for OpenRouter, Groq, or custom endpoints and separate models per agent[cite: 3, 9].
 
-## Run
-Needs Docker, git, Python 3, `pip install "harbor==0.25.*" pytest`, and `API_KEY` in the environment (optional `API_ENDPOINT`, `GEN_MODEL`, `VERIFY_MODEL`, `TEST_MODEL`).
-```
-git clone https://github.com/pallets/click && git -C click checkout <release-tag>
-python3 app.py all ./click 5        # or: gen / check / test separately
-```
-A local clone must be clean (tasks can't start from a modified repo). With a URL instead of a path, `gen` clones the latest release tag (or `ref`). The full 40-char SHA is written to every `task.toml` as `base_commit`.
+## Project Structure
+- `app.py` — Core pipeline (`gen`, `check`, `test`, `all`), two-agent task generator/reviewer, mutation tester, and Harbor task builder[cite: 3].
+- `server.py` — Lightweight Python web server with Server-Sent Events (`/stream`) and in-memory BYOK handling[cite: 8].
+- `index.html` — Mobile-responsive web front end for entering a GitHub URL, one-time API key, model settings, and viewing live logs and results.
+- `grade.py` — Verifier script executed inside Harbor containers (`0.0` if any regression test fails; otherwise the share of passing feature tests)[cite: 3, 4].
+- `.github/workflows/run.yml` — GitHub Actions workflow to run the pipeline and commit generated artifacts back to the repository[cite: 6, 11].
 
-**From a phone:** push this repo to GitHub, add secret `API_KEY` (and optional variable `API_ENDPOINT`), then Actions > run-pipeline > Run workflow. Results are committed back.
-
-## Outputs
-`out/tasks/task_N/` (Harbor tasks), `out/logs/` (nop/oracle/mutation logs), `out/validation.json`, `data/{draft_dataset,final_dataset,rejected,ai_answers}.json`.
-To use another starter repo, add an entry to `REPOS` in `app.py` (image, install, test command, license) and, for non-Python repos, a matching grader.
+## Quick Start (Web Front End — Recommended on Mobile / Codespaces)
+1. Open the repository in a cloud workspace with a terminal (such as **GitHub Codespaces** or **Google Cloud Shell**)[cite: 5, 13].
+2. *(Optional, for `pallets/click` Docker validation)* Install Harbor and `pytest`:
+   ```bash
+   pip install "harbor==0.25.*" pytest
