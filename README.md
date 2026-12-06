@@ -1,24 +1,211 @@
-# repo-bench: Dynamic GitHub Coding Task Factory & BYOK AI Tester
+🚀 Repo-Bench: Dynamic GitHub Coding Task Factory & BYOK AI Tester
 
-A mobile-friendly, two-agent task generation and evaluation pipeline that works on **any public GitHub repository URL**—producing verified coding feature tasks, datasets, and AI solver evaluations—with full **Docker/Harbor 0.25.x** validation support for `pallets/click`[cite: 3, 5, 9].
+A mobile-friendly, two-agent task generation and evaluation pipeline that works with any public GitHub repository URL.
 
-## Key Features
-- **Works With Any Public GitHub URL:** Clones and scans the repository you provide, dynamically adapting feature ideas, reference solutions, and tests to that codebase[cite: 3, 9].
-  - **`pallets/click` (Harbor Mode):** Builds an offline Docker baseline (`--network none`), exports complete Harbor `0.25.x` task packages (`out/tasks/task_N/`), runs `nop`, `oracle`, and mutation checks, and grades AI solutions inside Docker.
-  - **All Other Public GitHub Repos (Dataset Mode):** Generates verified feature datasets (`data/draft_dataset.json`, `data/final_dataset.json`), runs a two-agent QA review, and evaluates AI solutions with a judge model (`data/ai_answers.json`)[cite: 3, 9].
-- **Bring Your Own Key (BYOK — One-Time Use Only):** Enter your free AI API key in the web UI (`server.py` + `index.html`) per run[cite: 8, 9]. Keys stay strictly in memory during that active run, are scrubbed from logs, and are never written to disk or Git[cite: 8, 9].
-- **Live Streaming Logs:** Streams real-time progress (`[SCAN]`, `[AGENT 1]`, `[AGENT 2]`, `[CHECK]`, `[AI TEST]`, `[DONE]`) directly to your browser while running[cite: 3, 8, 9].
-- **Free AI Agent Defaults:** Configured out of the box for Google Gemini's OpenAI-compatible endpoint using `gemini-3.6-flash`, with optional overrides for OpenRouter, Groq, or custom endpoints and separate models per agent[cite: 3, 9].
+Repo-Bench automatically scans repositories, generates coding feature tasks, creates verified datasets, and evaluates AI-generated solutions. It also provides full Docker/Harbor 0.25.x validation support for pallets/click.
 
-## Project Structure
-- `app.py` — Core pipeline (`gen`, `check`, `test`, `all`), two-agent task generator/reviewer, mutation tester, and Harbor task builder[cite: 3].
-- `server.py` — Lightweight Python web server with Server-Sent Events (`/stream`) and in-memory BYOK handling[cite: 8].
-- `index.html` — Mobile-responsive web front end for entering a GitHub URL, one-time API key, model settings, and viewing live logs and results.
-- `grade.py` — Verifier script executed inside Harbor containers (`0.0` if any regression test fails; otherwise the share of passing feature tests)[cite: 3, 4].
-- `.github/workflows/run.yml` — GitHub Actions workflow to run the pipeline and commit generated artifacts back to the repository[cite: 6, 11].
+✨ Key Features
+🌐 Works With Any Public GitHub Repository
+Automatically clones and scans any public GitHub repository.
+Dynamically adapts feature ideas, reference solutions, and tests to the repository's actual codebase.
+Supports two execution modes:
 
-## Quick Start (Web Front End — Recommended on Mobile / Codespaces)
-1. Open the repository in a cloud workspace with a terminal (such as **GitHub Codespaces**)[cite: 5, 13].Start the web server by typing (**python3 server.py**) in the terminal and pressing Enter. 
-2. *(Optional, for `pallets/click` Docker validation)* Install Harbor and `pytest`:
-   ```bash
-   pip install "harbor==0.25.*" pytest
+Harbor Mode (pallets/click)
+
+Builds an offline Docker baseline with network access disabled.
+Generates complete Harbor 0.25.x task packages.
+Exports tasks into out/tasks/task_N.
+Runs repository, oracle, and mutation checks.
+Grades AI-generated solutions inside Docker.
+
+Dataset Mode (All Other Public Repositories)
+
+Generates verified feature datasets.
+Saves drafts to data/draft_dataset.json.
+Saves finalized datasets to data/final_dataset.json.
+Runs two-agent quality assurance reviews.
+Evaluates AI solutions using a judge model.
+Stores evaluation results in data/ai_answers.jsonl.
+🔑 Bring Your Own Key (BYOK)
+Enter your own AI API key directly through the web interface.
+API keys are used only for the active run.
+Keys remain strictly in memory during execution.
+Sensitive keys are scrubbed from logs.
+Keys are never written to disk or committed to Git.
+No permanent API key configuration is required.
+📡 Live Streaming Logs
+
+Follow the entire pipeline in real time through the browser.
+
+The interface streams progress events, including:
+
+[SCAN] — Repository scanning
+[AGENT 1] — Task generation
+[AGENT 2] — Review and quality assurance
+[CHECK] — Validation and mutation checks
+[AI TEST] — AI solution evaluation
+[DONE] — Pipeline completion
+🤖 Free AI Agent Defaults
+Configured out of the box for Google's OpenAI-compatible Gemini endpoint.
+Default model: gemini-3.1-flash.
+Optional support for OpenRouter.
+Optional support for Groq.
+Custom API-compatible endpoints.
+Separate model configurations for each agent.
+🏗️ Project Architecture
+
+Repo-Bench follows a two-agent workflow that transforms a public GitHub repository into verified coding tasks and AI evaluation results.
+
+📊 Data Flow
+mermaid
+flowchart TD
+    A["Public GitHub Repository URL"] --> B["Clone & Scan Repository"]
+    B --> C["Analyze Features & Codebase"]
+    C --> D["Agent 1: Task Generation"]
+    D --> E["Agent 2: Review & QA"]
+    E --> F["Validation & Mutation Checks"]
+    F --> G{"Repository Mode"}
+
+    G -->|pallets/click| H["Harbor Task Builder"]
+    H --> I["Docker Validation"]
+    I --> J["AI Solution Evaluation"]
+
+    G -->|Other Repositories| K["Dataset Generation"]
+    K --> L["Verified Feature Dataset"]
+    L --> J
+
+    J --> M["Judge Model"]
+    M --> N["Evaluation Results"]
+    N --> O["Live Browser Logs & Outputs"]
+
+🧠 Two-Agent Evaluation Pipeline
+
+The two-agent system separates task creation from quality assurance.
+
+Agent 1: Analyzes the repository and generates coding feature tasks with reference solutions and tests.
+Agent 2: Reviews generated tasks and performs quality assurance before they enter the evaluation pipeline.
+Validation: Repository checks, oracle checks, and mutation testing help verify task quality.
+AI Testing: Generated tasks are used to evaluate AI-generated solutions.
+📁 Project Structure
+text
+repo-bench/
+│
+├── app.py
+│   └── Core pipeline
+│       ├── Task generation
+│       ├── Two-agent review
+│       ├── Mutation testing
+│       └── Harbor task building
+│
+├── server.py
+│   └── Lightweight Python web server
+│       ├── Server-Sent Events (/stream)
+│       └── In-memory BYOK handling
+│
+├── index.html
+│   └── Mobile-responsive web interface
+│       ├── GitHub repository URL input
+│       ├── One-time API key input
+│       ├── Model configuration
+│       └── Live logs and results
+│
+├── grade.py
+│   └── Harbor task verification and grading
+│
+├── run.yml
+│   └── GitHub Actions workflow
+│
+├── data/
+│   ├── draft_dataset.json
+│   ├── final_dataset.json
+│   └── ai_answers.jsonl
+│
+└── out/
+    └── tasks/
+        └── task_N/
+            └── Generated Harbor task packages
+
+⚙️ How It Works
+Repository Input: Provide a public GitHub repository URL through the web interface.
+Repository Scanning: Repo-Bench clones and analyzes the codebase.
+Task Generation: Agent 1 identifies features and generates coding tasks.
+Quality Assurance: Agent 2 reviews generated tasks and checks their quality.
+Validation: The pipeline performs repository, oracle, and mutation checks.
+Evaluation: AI-generated solutions are evaluated using the configured judge model.
+Results: Generated datasets, evaluation results, and live execution logs are made available.
+🚀 Quick Start
+🌐 Web Front End (Recommended for Mobile / Codespaces)
+
+Step 1: Open the Repository
+
+Open the GitHub repository in a cloud development environment such as GitHub Codespaces.
+
+Step 2: Start the Web Server
+
+Open the terminal and execute:
+
+bash
+python3 server.py
+
+
+Step 3: Open the Web Interface
+
+Open the forwarded web server port in your browser.
+
+Step 4: Configure Your Run
+
+Enter your public GitHub repository URL.
+Enter your one-time AI API key.
+Configure the AI model settings if needed.
+Start the pipeline.
+
+Step 5: Monitor Results
+
+Watch live execution logs and follow the pipeline until completion.
+
+🐳 Optional: Harbor Docker Validation
+
+For pallets/click Harbor Mode, install Harbor 0.25.x and pytest:
+
+bash
+pip install "harbor==0.25.*" pytest
+
+
+This enables the Docker-based validation workflow.
+
+🛠️ Tech Stack
+Backend: Python
+Frontend: HTML5, Tailwind CSS, Marked.js
+AI: Google Gemini 3.1 Flash (OpenAI-compatible API)
+AI Providers: OpenRouter, Groq, and custom endpoints
+Containerization: Docker
+Task Validation: Harbor 0.25.x and pytest
+Communication: Server-Sent Events (SSE)
+Automation: GitHub Actions
+🎯 Project Goals
+
+Repo-Bench aims to make AI coding evaluation more accessible, automated, and reproducible.
+
+Generate coding tasks from real-world repositories.
+Reduce the manual effort involved in creating coding benchmarks.
+Validate generated tasks through independent agent review.
+Evaluate AI coding solutions against repository-specific tests.
+Support reproducible, isolated Docker-based evaluation.
+Allow developers to use their own AI API keys.
+🔮 Future Improvements
+Expand support for additional repository types and programming languages.
+Improve task-generation accuracy and test coverage.
+Add more AI providers and model configurations.
+Improve evaluation reporting and analytics.
+Expand automated validation and benchmarking capabilities.
+📜 License
+
+This project is distributed under the MIT License.
+
+👨‍💻 Author
+
+Mohd Arhan
+
+Built to explore automated coding benchmark generation, multi-agent evaluation, and AI-powered software testing.
+
+⭐ If you find Repo-Bench useful, consider giving the repository a star!
