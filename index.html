@@ -3,152 +3,196 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Repo Task Factory</title>
 <style>
-:root{--bg:#fff;--fg:#1a1a1f;--card:#f3f4f7;--bd:#d3d6de;--ac:#2557d6;--acfg:#fff;--ok:#157f3b;--bad:#b3261e;--log:#0e0f13;--logfg:#d9dbe3}
-@media (prefers-color-scheme:dark){:root{--bg:#14151a;--fg:#ececf1;--card:#1e2027;--bd:#33363f;--ac:#7aa2ff;--acfg:#10131c;--ok:#5fd68a;--bad:#ff8a80;--log:#090a0d}}
+:root{--bg:#060813;--tx:#e8ecff;--mu:#8e97c0;--gl:rgba(255,255,255,.055);--bd:rgba(255,255,255,.11);--c1:#22d3ee;--c2:#8b5cf6;--c3:#f472b6;--ok:#4ade80;--bad:#fb7185}
 *{box-sizing:border-box}
-body{margin:0;padding:16px;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:760px;margin-inline:auto}
-h1{font-size:1.4rem;margin:.2em 0}h2{font-size:1.1rem;margin:1.4em 0 .4em}
-p.note{font-size:.9rem;opacity:.8;margin:.3em 0 1em}
-label{display:block;margin-top:12px;font-weight:600;font-size:.95rem}
-input,select,button{width:100%;padding:11px;margin-top:4px;font:inherit;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--fg)}
-button{background:var(--ac);color:var(--acfg);font-weight:700;border:0;margin-top:18px;cursor:pointer}
-button:disabled{opacity:.5;cursor:wait}
-details{margin-top:14px;border:1px solid var(--bd);border-radius:8px;padding:8px 12px;background:var(--card)}
-summary{cursor:pointer;font-weight:600}
-pre{margin:6px 0;padding:10px;border-radius:8px;overflow-x:auto;white-space:pre-wrap;word-break:break-word;font:.82rem/1.4 ui-monospace,monospace}
-#log{background:var(--log);color:var(--logfg);max-height:340px;overflow-y:auto}
-.card{border:1px solid var(--bd);border-radius:10px;padding:12px;margin:12px 0;background:var(--card)}
-.card pre{background:var(--bg)}
-.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:.78rem;font-weight:700;border:1px solid currentColor;margin-right:6px}
-.ok{color:var(--ok)}.bad{color:var(--bad)}
+body{margin:0;min-height:100vh;padding:20px 14px 60px;font:15px/1.5 system-ui,sans-serif;color:var(--tx);background:var(--bg);overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:
+ radial-gradient(40vmax 40vmax at 15% 10%,rgba(139,92,246,.35),transparent 60%),
+ radial-gradient(35vmax 35vmax at 90% 20%,rgba(34,211,238,.25),transparent 60%),
+ radial-gradient(40vmax 40vmax at 50% 100%,rgba(244,114,182,.22),transparent 60%);animation:drift 18s ease-in-out infinite alternate}
+body::after{content:"";position:fixed;inset:0;z-index:-1;background-image:linear-gradient(var(--gl) 1px,transparent 1px),linear-gradient(90deg,var(--gl) 1px,transparent 1px);background-size:44px 44px;
+ -webkit-mask-image:radial-gradient(ellipse at 50% 30%,#000,transparent 75%);mask-image:radial-gradient(ellipse at 50% 30%,#000,transparent 75%);animation:grid 12s linear infinite}
+@keyframes drift{to{transform:scale(1.15) translate(-2%,3%);filter:hue-rotate(40deg)}}
+@keyframes grid{to{background-position:0 44px,44px 0}}
+main{max-width:780px;margin:0 auto}
+h1{margin:0;font-size:1.9rem;letter-spacing:-.02em;background:linear-gradient(90deg,var(--c1),var(--c2),var(--c3),var(--c1));background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:flow 8s linear infinite}
+@keyframes flow{to{background-position:300% 0}}
+.sub{color:var(--mu);margin:.3em 0 1.2em}
+.live{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mu);margin-right:8px;vertical-align:middle}
+.run .live{background:var(--ok);box-shadow:0 0 0 0 var(--ok);animation:ping 1.4s infinite}
+@keyframes ping{70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.glass{background:linear-gradient(145deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border:1px solid var(--bd);border-radius:16px;padding:16px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 10px 40px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.08);margin-bottom:16px}
+label{display:block;margin-top:12px;font-weight:600;font-size:.85rem;color:var(--mu);letter-spacing:.03em;text-transform:uppercase}
+input,select{width:100%;margin-top:5px;padding:12px;font:inherit;color:var(--tx);background:rgba(5,7,20,.6);border:1px solid var(--bd);border-radius:10px;outline:0;transition:.2s}
+input:focus,select:focus{border-color:var(--c1);box-shadow:0 0 0 3px rgba(34,211,238,.2),0 0 18px rgba(34,211,238,.25)}
+select option{background:#10132a}
+.row{display:grid;grid-template-columns:2fr 1fr;gap:10px}
+details{margin-top:14px;border:1px dashed var(--bd);border-radius:10px;padding:8px 12px}
+summary{cursor:pointer;color:var(--c1);font-weight:600}
+.btns{display:flex;gap:10px;margin-top:18px}
+button{flex:1;padding:14px;font:700 1rem system-ui;color:#fff;border:0;border-radius:12px;cursor:pointer;transition:.25s;position:relative;overflow:hidden}
+#go{background:linear-gradient(90deg,var(--c2),var(--c1),var(--c3),var(--c2));background-size:300% 100%;animation:flow 6s linear infinite;box-shadow:0 6px 28px rgba(139,92,246,.45)}
+#go:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 10px 36px rgba(34,211,238,.5)}
+#stop{background:rgba(251,113,133,.14);border:1px solid var(--bad);color:var(--bad);box-shadow:0 0 22px rgba(251,113,133,.25)}
+#stop:hover:not(:disabled){background:rgba(251,113,133,.28)}
+button:disabled{opacity:.5;cursor:not-allowed}[hidden]{display:none!important}
+.tracker{display:flex;justify-content:space-between;position:relative;margin:6px 4px 18px}
+.tracker::before,#fill{content:"";position:absolute;top:14px;left:5%;height:3px;border-radius:3px}
+.tracker::before{width:90%;background:var(--bd)}
+#fill{width:0;max-width:90%;background:linear-gradient(90deg,var(--c1),var(--c2),var(--c3));box-shadow:0 0 12px var(--c1);transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.node{flex:1;text-align:center;font-size:.72rem;color:var(--mu);position:relative;z-index:1}
+.node i{display:block;width:30px;height:30px;margin:0 auto 6px;border-radius:50%;background:#0b0e22;border:2px solid var(--bd);line-height:26px;font-style:normal;transition:.4s}
+.node.on{color:var(--c1)}.node.on i{border-color:var(--c1);box-shadow:0 0 0 0 var(--c1),0 0 16px var(--c1);animation:ping 1.4s infinite}
+.node.done{color:var(--tx)}.node.done i{background:linear-gradient(135deg,var(--c2),var(--c1));border-color:transparent}
+.node.done i::after{content:"✓";color:#fff}
+.status{display:flex;align-items:center;gap:10px;color:var(--mu);font:.85rem ui-monospace,monospace;min-height:26px}
+.spin{width:16px;height:16px;border:2px solid var(--bd);border-top-color:var(--c1);border-radius:50%;opacity:0}
+.run .spin{opacity:1;animation:rot .8s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+#now{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#log{position:relative;height:300px;overflow-y:auto;margin-top:8px;padding:12px;border-radius:12px;background:rgba(3,4,12,.85);border:1px solid var(--bd);font:.78rem/1.55 ui-monospace,monospace;word-break:break-word}
+.run #log::after{content:"▌";color:var(--c1);animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+#log div{animation:in .3s}
+@keyframes in{from{opacity:0;transform:translateX(-6px)}}
+.t{font-weight:700;margin-right:6px}.t0{color:#94a3ff}.t1{color:var(--c1)}.t2{color:var(--c3)}.t3{color:#fbbf24}.t4{color:var(--ok)}.tx{color:var(--bad)}
+h2{font-size:1rem;margin:22px 0 8px;color:var(--mu);letter-spacing:.08em;text-transform:uppercase}
+.note{color:var(--mu);font-size:.85rem}
+.card{border:1px solid var(--bd);border-radius:14px;padding:14px;margin:12px 0;background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.02));animation:up .6s both}
+@keyframes up{from{opacity:0;transform:translateY(16px)}}
+.card pre{margin:6px 0;padding:10px;border-radius:10px;background:rgba(3,4,12,.7);white-space:pre-wrap;word-break:break-word;overflow-x:auto;font:.78rem/1.5 ui-monospace,monospace}
+.tag{display:inline-block;padding:2px 10px;margin:4px 6px 0 0;border-radius:99px;font-size:.72rem;font-weight:700;border:1px solid currentColor;color:var(--c1)}
+.tag.ok{color:var(--ok);box-shadow:0 0 12px rgba(74,222,128,.3)}.tag.bad{color:var(--bad);box-shadow:0 0 12px rgba(251,113,133,.3)}
+@media (max-width:520px){.row{grid-template-columns:1fr}h1{font-size:1.5rem}}
+@media (prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
+<main>
 <h1>Repo Task Factory</h1>
-<p class="note">Paste a public GitHub repo and a free AI key. Your key is sent only for this one run, is never saved, and you must enter it again next time.</p>
+<p class="sub"><span class="live"></span>Turn a repo, Drive file, doc or dataset into verified problems and answers. Keys are used once and never stored.</p>
 
-<form id="form" autocomplete="off">
-  <label>GitHub repo URL
-    <input id="url" type="text" placeholder="https://github.com/pallets/click" required>
+<form id="form" class="glass" autocomplete="off">
+  <label>Data source
+    <input id="url" type="text" placeholder="GitHub repo, Google Drive / Docs / Sheets, Dropbox, OneDrive, or any https file or zip link" required>
   </label>
-  <label>Free AI provider
-    <select id="provider">
-      <option value="gemini">Google Gemini (free tier)</option>
-      <option value="openrouter">OpenRouter (free models)</option>
-      <option value="groq">Groq (free tier)</option>
-      <option value="custom">Other (type the endpoint below)</option>
-    </select>
-  </label>
-  <label>Endpoint (OpenAI-compatible)
-    <input id="endpoint" type="text" required>
-  </label>
-  <label>API key (used once, never stored)
-    <input id="key" type="password" autocomplete="off" placeholder="paste your free API key" required>
-  </label>
-  <label>Agent 1 model (writes the tasks)
-    <input id="model" type="text" value="gemini-3.6-flash" required>
-  </label>
-  <label>Number of tasks (1-8)
-    <input id="count" type="number" min="1" max="8" value="3" required>
-  </label>
-
+  <div class="row">
+    <label>Free AI provider
+      <select id="provider">
+        <option value="gemini">Google Gemini (free)</option>
+        <option value="openrouter">OpenRouter (free models)</option>
+        <option value="groq">Groq (free)</option>
+        <option value="custom">Other</option>
+      </select>
+    </label>
+    <label>Tasks (1-8)<input id="count" type="number" min="1" max="8" value="3" required></label>
+  </div>
+  <label>Endpoint<input id="endpoint" type="text" required></label>
+  <div class="row">
+    <label>API key (one-time)<input id="key" type="password" autocomplete="off" placeholder="paste your free key" required></label>
+    <label>Agent 1 model<input id="model" type="text" value="gemini-3.8-flash" required></label>
+  </div>
   <details>
-    <summary>Advanced: use a different model or key for agent 2 and the AI under test</summary>
-    <p class="note">Leave blank to reuse agent 1's endpoint, key and model. A different model for agent 2 catches more mistakes.</p>
-    <label>Agent 2 model (checks the tasks)<input id="ver_model" type="text"></label>
+    <summary>Advanced: separate model or key for agent 2 and the AI under test</summary>
+    <p class="note">Blank means reuse agent 1's settings. A different agent 2 model catches more mistakes.</p>
+    <label>Agent 2 model<input id="ver_model" type="text"></label>
     <label>Agent 2 endpoint<input id="ver_endpoint" type="text"></label>
-    <label>Agent 2 API key<input id="ver_key" type="password" autocomplete="off"></label>
-    <label>AI under test: model<input id="sut_model" type="text"></label>
-    <label>AI under test: endpoint<input id="sut_endpoint" type="text"></label>
-    <label>AI under test: API key<input id="sut_key" type="password" autocomplete="off"></label>
+    <label>Agent 2 key<input id="ver_key" type="password" autocomplete="off"></label>
+    <label>AI under test model<input id="sut_model" type="text"></label>
+    <label>AI under test endpoint<input id="sut_endpoint" type="text"></label>
+    <label>AI under test key<input id="sut_key" type="password" autocomplete="off"></label>
   </details>
-
-  <button id="go" type="submit">Build the dataset</button>
+  <div class="btns"><button id="go" type="submit">Launch</button><button id="stop" type="button" hidden>Stop</button></div>
 </form>
 
-<h2>Live working log</h2>
-<pre id="log">Waiting to start...</pre>
+<div class="glass">
+  <div class="tracker"><div id="fill"></div></div>
+  <div class="status"><div class="spin"></div><span id="now">Idle</span><span id="clock">00:00</span></div>
+  <div id="log">Waiting to start...</div>
+</div>
+
 <h2>Results</h2>
 <div id="results"><p class="note">Nothing yet.</p></div>
+</main>
 
 <script>
 const $ = id => document.getElementById(id);
-const PRESETS = {
-  gemini: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-  openrouter: "https://openrouter.ai/api/v1/chat/completions",
-  groq: "https://api.groq.com/openai/v1/chat/completions",
-  custom: ""
-};
+const PRESETS = {gemini:"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",openrouter:"https://openrouter.ai/api/v1/chat/completions",groq:"https://api.groq.com/openai/v1/chat/completions",custom:""};
+const STAGES = ["Load","Agent 1","Review","Validate","AI test"];
+const MAP = [[/^\[(LOAD|SCAN|BASELINE)\]/,0],[/^\[AGENT 1\]|^\[CHECK\] draft/,1],[/^\[AGENT 2\]/,2],[/^\[BUILD\]|^\[CHECK\] task_/,3],[/^\[AI TEST\]/,4]];
+let job = "", es, timer, t0;
 $("endpoint").value = PRESETS.gemini;
 $("provider").onchange = () => { $("endpoint").value = PRESETS[$("provider").value]; };
+const tr = document.querySelector(".tracker");
+const nodes = STAGES.map(s => { const n = document.createElement("div"); n.className = "node"; n.innerHTML = "<i></i>"; n.append(s); tr.append(n); return n; });
 
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function setStage(i) {
+  nodes.forEach((n, k) => { n.className = "node" + (k < i ? " done" : k === i ? " on" : ""); });
+  $("fill").style.width = Math.min(100, i / (STAGES.length - 1) * 100) + "%";
 }
 function addLog(line) {
-  const l = $("log");
-  l.textContent += line + "\n";
+  const l = $("log"), d = el("div"), m = /^(\[[^\]]+\])(.*)$/.exec(line);
+  if (m) { const k = MAP.findIndex(x => x[0].test(line)); d.append(el("span", m[1], "t " + (/ERROR|STOP|WARN/.test(m[1]) ? "tx" : "t" + (k < 0 ? 0 : MAP[k][1]))), m[2]); } else d.textContent = line;
+  l.append(d);
+  while (l.childNodes.length > 700) l.firstChild.remove();
   l.scrollTop = l.scrollHeight;
+  const hit = MAP.find(x => x[0].test(line)); if (hit) setStage(hit[1]);
+  $("now").textContent = line.replace(/^\s+/, "").slice(0, 120);
 }
-function finish() { $("go").disabled = false; }
+function running(on) {
+  document.body.classList.toggle("run", on);
+  $("go").hidden = on; $("stop").hidden = !on; $("stop").disabled = false;
+  clearInterval(timer);
+  if (on) { t0 = Date.now(); timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $("clock").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); }, 1000); }
+}
 
 $("form").onsubmit = async ev => {
   ev.preventDefault();
-  const ids = ["url","endpoint","key","model","count","ver_model","ver_endpoint","ver_key","sut_model","sut_endpoint","sut_key"];
-  const body = {};
+  const ids = ["url","endpoint","key","model","count","ver_model","ver_endpoint","ver_key","sut_model","sut_endpoint","sut_key"], body = {};
   ids.forEach(i => body[i] = $(i).value.trim());
-  ["key","ver_key","sut_key"].forEach(i => { $(i).value = ""; });   // keys leave the page immediately
-  $("go").disabled = true;
-  $("log").textContent = "Starting...\n";
-  $("results").replaceChildren();
+  ["key","ver_key","sut_key"].forEach(i => { $(i).value = ""; });
+  $("log").textContent = ""; $("results").replaceChildren(); setStage(-1); $("now").textContent = "Starting..."; running(true);
   try {
-    const r = await fetch("/start", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    const j = await r.json();
-    if (!r.ok) { addLog("[ERROR] " + j.error); return finish(); }
-    stream(j.job);
-  } catch (e) { addLog("[ERROR] could not reach the server"); finish(); }
+    const r = await fetch("/start", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}), j = await r.json();
+    if (!r.ok) { addLog("[ERROR] " + j.error); return running(false); }
+    job = j.job; stream();
+  } catch (e) { addLog("[ERROR] could not reach the server"); running(false); }
 };
+$("stop").onclick = () => { $("stop").disabled = true; fetch("/stop", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({job})}); };
 
-function stream(job) {
-  const es = new EventSource("/stream?job=" + encodeURIComponent(job));
+function stream() {
+  es = new EventSource("/stream?job=" + encodeURIComponent(job));
   es.onmessage = e => {
     const m = JSON.parse(e.data);
     if (m.log) addLog(m.log);
-    if (m.done) { es.close(); addLog("[FINISHED]"); render(m.result); finish(); }
-    if (m.error) { es.close(); addLog("[ERROR] " + m.error); finish(); }
+    if (m.done) { es.close(); setStage(STAGES.length); $("now").textContent = "Finished"; addLog("[DONE] finished"); render(m.result); running(false); }
+    if (m.error) { es.close(); addLog("[ERROR] " + m.error); $("now").textContent = "Stopped by an error"; running(false); }
+    if (m.stopped) { es.close(); addLog("[STOP] stopped. Enter your key again to start a new run."); $("now").textContent = "Stopped"; running(false); }
   };
 }
 
-function badge(text, good) { return el("span", text, "tag " + (good ? "ok" : "bad")); }
-
+const badge = (t, good) => el("span", t, "tag " + (good ? "ok" : "bad"));
 function render(res) {
-  const root = $("results");
-  const m = res.meta;
-  root.append(el("p", `${m.repo} at commit ${m.sha.slice(0, 10)}. ` +
-    (res.mode === "harbor" ? "Docker-validated Harbor tasks." : "Dataset only: this repo has no Docker setup, so the AI test was graded by a judge model.") +
-    ` ${res.tasks.length} verified, ${res.rejected} rejected.`, "note"));
-  res.tasks.forEach(t => {
-    const c = el("div", undefined, "card");
-    const head = el("div");
-    head.append(el("strong", `${t.id}: ${t.title || ""}`), el("br"), el("span", t.category || "", "tag"));
-    if (t.validation) head.append(badge(t.validation.ok ? "validated" : "failed validation", t.validation.ok));
-    c.append(head, el("p", "Problem (what the AI sees):"), el("pre", t.instruction),
-             el("p", "Reference answer:"), el("pre", t.reference));
+  const m = res.meta, root = $("results"), qa = res.mode === "qa";
+  root.append(el("p", `${m.repo}${qa ? "" : " at " + m.sha.slice(0, 10)}. ` + ({harbor:"Docker-validated Harbor tasks.", dataset:"Code tasks graded by a judge model.", qa:"Questions and answers grounded in your data."}[res.mode]) + ` ${res.tasks.length} verified, ${res.rejected} rejected.`, "note"));
+  res.tasks.forEach((t, k) => {
+    const c = el("div", undefined, "card"), a = t.ai || {};
+    c.style.animationDelay = k * .12 + "s";
+    c.append(el("strong", `${t.id}: ${t.title || ""}`), el("br"), el("span", t.category || "", "tag"));
+    if (t.validation) c.append(badge(t.validation.ok ? "validated" : "failed validation", t.validation.ok));
+    c.append(el("p", qa ? "Question" : "Problem (what the AI sees)", "note"), el("pre", t.instruction), el("p", "Reference answer", "note"), el("pre", t.reference));
     if (t.issues && t.issues.length) c.append(el("p", "Agent 2 notes: " + t.issues.join("; "), "note"));
     if (t.validation) c.append(el("p", `Checks: no solution=${t.validation.nop}, reference=${t.validation.oracle}, broken solution=${t.validation.mutation}`, "note"));
-    const a = t.ai || {};
     if (t.ai_answer) {
       const solved = a.reward === 1 || a.pass === true;
-      const h = el("p", "AI under test: ");
-      h.append(badge(solved ? "solved" : "not solved", solved));
-      if (a.reward !== undefined) h.append(el("span", `reward ${a.reward}`));
-      if (a.reason) h.append(el("span", a.reason));
-      c.append(h, el("pre", t.ai_answer));
+      c.append(el("p", "AI under test", "note"), badge(solved ? "solved" : "not solved", solved));
+      if (a.reward !== undefined) c.append(el("span", `reward ${a.reward} `, "note"));
+      if (a.reason) c.append(el("span", a.reason, "note"));
+      c.append(el("pre", t.ai_answer));
     }
     root.append(c);
   });
