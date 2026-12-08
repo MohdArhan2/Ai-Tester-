@@ -20,6 +20,8 @@ DEFAULT_MODEL = "gemini-3.8-flash"
 CFG, LOG = {}, print          # CFG lives in memory only; LOG is replaced by the web server
 STOP, PL = threading.Event(), threading.Lock()
 WORKERS = int(E.get("WORKERS") or 2)
+TIMEOUT = int(E.get("LLM_TIMEOUT") or 300)
+WAITS = (5, 15, 30, 60)
 GH = re.compile(r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 TEXT = {".txt", ".md", ".rst", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xml", ".html", ".htm", ".log", ".ini", ".toml", ".tex"}
 
@@ -130,18 +132,18 @@ def llm(role, system, user, temp=0.2):
     body = json.dumps({"model": c["model"], "temperature": temp, "messages": [
         {"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
     req = urllib.request.Request(c["endpoint"], body, {"Content-Type": "application/json", "Authorization": "Bearer " + c["key"]})
-    for wait in (5, 15, 30, 60):
+    for wait in WAITS:
         if STOP.is_set():
             raise Stopped
         try:
-            with urllib.request.urlopen(req, timeout=120) as r:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 txt = json.load(r)["choices"][0]["message"]["content"]
             return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip(), flags=re.M).strip())
-        except (urllib.error.URLError, json.JSONDecodeError, KeyError) as e:
+        except (OSError, json.JSONDecodeError, KeyError) as e:
             if isinstance(e, urllib.error.HTTPError) and e.code not in (429, 500, 502, 503):
                 sys.exit(f"API error {e.code} from {NAMES[role]}: check its key, model name and endpoint")
-            LOG(f"[API] {NAMES[role]} is rate-limited or sent a bad reply; retrying in {wait}s ...")
-            for _ in range(wait * 2):
+            LOG(f"[API] {NAMES[role]} timed out, was rate-limited or sent a bad reply ({type(e).__name__}); retrying in {wait}s ...")
+            for _ in range(int(wait * 2)):
                 if STOP.is_set():
                     raise Stopped
                 time.sleep(.5)
@@ -250,6 +252,13 @@ def fetch(link):  # any public link -> directory of files
         return d
     url = direct(link); public_https(url)
     LOG(f"[LOAD] downloading from {urllib.parse.urlparse(url).netloc} ...")
+    try:
+        return _download(url, d)
+    except (OSError, ValueError) as e:
+        sys.exit(f"could not download that link ({type(e).__name__}); check it is public and try again")
+
+
+def _download(url, d):
     with urllib.request.build_opener(Safe).open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
         ctype = r.headers.get("Content-Type", "").split(";")[0]
         name = re.sub(r"[^\w.-]", "_", r.headers.get_filename() or Path(urllib.parse.urlparse(url).path).name or "download")[:80]
@@ -480,8 +489,9 @@ def gen_code(d, repo, url, n, pool):
     LOG(f"[SCAN] read {len(texts)} source files; sending a {len(digest)}-character digest to agent 1")
     LOG("[AGENT 1] inventing feature ideas ...")
     ideas = llm("gen", IDEA_SYS, json.dumps({"n": n + 2, "digest": digest}), 0.5).get("ideas", [])
-    LOG(f"[AGENT 1] got {len(ideas)} ideas; writing reference solutions and tests ...")
-    impl = llm("gen", impl_sys(v), json.dumps([{"i": i, "idea": x, "source": ex(x, texts)} for i, x in enumerate(ideas)]), 0.2).get("tasks", [])
+    LOG(f"[AGENT 1] got {len(ideas)} ideas; writing solutions and tests, {WORKERS} at a time ...")
+    one = lambda ix: llm("gen", impl_sys(v), json.dumps([{"i": ix[0], "idea": ix[1], "source": ex(ix[1], texts)}]), 0.2).get("tasks", [])
+    impl = [t for ts in pmap(one, list(enumerate(ideas))) for t in ts]
     drafts, rej = [], []
     for t in impl:
         if isinstance(t.get("i"), int) and 0 <= t["i"] < len(ideas):
