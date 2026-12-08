@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Task factory. pallets/click -> Docker-validated Harbor tasks; any other public GitHub repo -> dataset only.
-  app.py gen <local_clone_or_url> [n] [ref]   scan -> agent 1 -> agent 2 -> data/*.json (+ out/tasks for click)
+"""Task factory. pallets/click -> Docker-validated Harbor tasks; other code repos -> judged feature tasks;
+any other data (Drive/Docs/Sheets/Dropbox/OneDrive/direct links, zips, folders) -> grounded Q&A tasks.
+  app.py gen <path_or_link> [n] [ref]   load -> agent 1 -> agent 2 -> data/*.json (+ out/tasks for click)
   app.py check                                harbor nop / oracle / mutation (click only)
   app.py test                                 AI under test solves each task and is graded
-  app.py all <local_clone_or_url> [n] [ref]   gen + check + test
+  app.py all <path_or_link> [n] [ref]   gen + check + test
 Env: API_KEY, API_ENDPOINT, GEN_MODEL, VERIFY_MODEL, TEST_MODEL (the web front end passes these in memory instead)"""
-import ast, json, os, re, shutil, subprocess as sp, sys, tempfile, threading, time, urllib.error, urllib.request
+import ast, base64, hashlib, ipaddress, json, mimetypes, os, re, shutil, socket, subprocess as sp, sys, tarfile, tempfile, threading, time
+import urllib.error, urllib.parse, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -13,8 +16,16 @@ from grade import parse
 
 E = os.environ
 DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-DEFAULT_MODEL = "gemini-3.6-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 CFG, LOG = {}, print          # CFG lives in memory only; LOG is replaced by the web server
+STOP, PL = threading.Event(), threading.Lock()
+WORKERS = int(E.get("WORKERS") or 2)
+GH = re.compile(r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+TEXT = {".txt", ".md", ".rst", ".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xml", ".html", ".htm", ".log", ".ini", ".toml", ".tex"}
+
+
+class Stopped(Exception):
+    pass
 OUT, DATA = Path("out"), Path("data")
 NAMES = {"gen": "agent 1", "ver": "agent 2", "sut": "AI under test"}
 REPOS = {"pallets/click": dict(license="BSD-3-Clause", image="python:3.12-slim", testdir="tests",
@@ -28,12 +39,16 @@ IDEA_SYS = ("You design hidden-test coding tasks for an existing repo. From the 
             "in behavior, rules or interactions, not wording. The instruction is the ONLY thing the solver sees, so it must state the exact names, "
             "signatures, flags and messages the hidden tests use. category = short free-text tag. JSON only: "
             '{"ideas":[{"category":"","title":"","instruction":"","files":["existing paths"],"symbols":["function or class to edit"]}]}')
-VER_SYS = ("Strict QA of benchmark tasks. Check: instruction states every name/flag/message the test relies on; test is correct and tests only "
-           "stated behavior; edits implement the instruction and fit the source; feature is new (not already in the repo) and not a bug fix; no network/credentials; tasks don't duplicate each other. "
-           'JSON only: {"verdicts":[{"i":0,"ok":true,"issues":[],"fixed":null}]} where fixed may be {"instruction":"","edits":[],"test":""}.')
+VER_SYS = ("Strict QA of benchmark tasks. Check: instruction is unambiguous and self-contained; the reference (answer, or edits+test) is correct and fits the shown source; "
+           "code tasks: test checks only stated behavior, feature is new not a bug fix, no network/credentials; no duplicate tasks. "
+           'JSON only: {"verdicts":[{"i":0,"ok":true,"issues":[],"fixed":null}]} where fixed is null or an object with the corrected fields.')
+QA_SYS = ("From the data write n question/answer tasks, each answerable ONLY from the data, with one unambiguous answer, testing different skills "
+          "(lookup, comparison, inference). file = a path shown; quote = exact text (under 200 chars) copied from that file that supports the answer. "
+          'JSON only: {"tasks":[{"category":"","title":"","instruction":"question","answer":"","file":"","quote":""}]}')
+SOLVE_QA = 'Answer using only the given source. JSON only: {"answer":"..."}'
 SOLVE_SYS = ('Implement the task as exact search/replace edits (old must occur exactly once; old="" creates a file). '
              'JSON only: {"edits":[{"path":"","old":"","new":""}]}')
-JUDGE_SYS = ('Compare the answer edits with the reference edits for the task. Pass only if the answer implements the behavior the instruction requires. '
+JUDGE_SYS = ('Compare the answer with the reference for the task. Pass only if the answer satisfies what the task requires. '
              'JSON only: {"pass":true,"reason":"one line"}')
 
 
@@ -81,6 +96,33 @@ def env_cfg():
             "ver": {"model": E.get("VERIFY_MODEL")}, "sut": {"model": E.get("TEST_MODEL")}}
 
 
+def watch(p, limit):  # kill the process on Stop or timeout
+    def w():
+        t0 = time.time()
+        while p.poll() is None:
+            if STOP.is_set() or time.time() - t0 > limit:
+                p.kill(); return
+            time.sleep(.3)
+    threading.Thread(target=w, daemon=True).start()
+
+
+def sh(*a, cwd=None, inp=None, t=300, check=True):
+    p = sp.Popen(a, cwd=cwd, stdin=sp.PIPE if inp else None, stdout=sp.PIPE, stderr=sp.PIPE, text=True,
+                 env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    watch(p, t)
+    out, err = p.communicate(inp)
+    if STOP.is_set():
+        raise Stopped
+    if check and p.returncode:
+        raise sp.CalledProcessError(p.returncode, a, out, err)
+    return out
+
+
+def pmap(f, xs):
+    with ThreadPoolExecutor(WORKERS) as x:
+        return list(x.map(f, xs))
+
+
 def llm(role, system, user, temp=0.2):
     c = CFG[role]
     if not c.get("key"):
@@ -89,21 +131,21 @@ def llm(role, system, user, temp=0.2):
         {"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
     req = urllib.request.Request(c["endpoint"], body, {"Content-Type": "application/json", "Authorization": "Bearer " + c["key"]})
     for wait in (5, 15, 30, 60):
+        if STOP.is_set():
+            raise Stopped
         try:
-            with urllib.request.urlopen(req, timeout=180) as r:
+            with urllib.request.urlopen(req, timeout=120) as r:
                 txt = json.load(r)["choices"][0]["message"]["content"]
             return json.loads(re.sub(r"^```(?:json)?|```$", "", txt.strip(), flags=re.M).strip())
         except (urllib.error.URLError, json.JSONDecodeError, KeyError) as e:
             if isinstance(e, urllib.error.HTTPError) and e.code not in (429, 500, 502, 503):
                 sys.exit(f"API error {e.code} from {NAMES[role]}: check its key, model name and endpoint")
             LOG(f"[API] {NAMES[role]} is rate-limited or sent a bad reply; retrying in {wait}s ...")
-            time.sleep(wait)
+            for _ in range(wait * 2):
+                if STOP.is_set():
+                    raise Stopped
+                time.sleep(.5)
     sys.exit(f"{NAMES[role]} kept failing; try again later or use another model")
-
-
-def sh(*a, cwd=None):
-    return sp.run(a, cwd=cwd, check=True, capture_output=True, text=True, timeout=300,
-                  env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
 
 
 def clone(url, sha=None, shallow=False):
@@ -117,6 +159,145 @@ def clone(url, sha=None, shallow=False):
     return d
 
 
+# ---------- loading any kind of data ----------
+def read_any(p):
+    s = p.suffix.lower()
+    try:
+        if s in TEXT or s in EXTS:
+            return p.read_text(errors="ignore")[:300_000]
+        if s in (".docx", ".pptx", ".xlsx"):
+            with zipfile.ZipFile(p) as z:
+                xml = " ".join(z.read(n).decode("utf8", "ignore") for n in z.namelist()
+                               if re.match(r"(word/document|ppt/slides/slide\d+|xl/sharedStrings)\.xml$", n))
+            return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", xml))[:300_000]
+        if s == ".pdf":
+            return sh("pdftotext", "-q", str(p), "-")[:300_000]
+    except (OSError, zipfile.BadZipFile, sp.CalledProcessError):
+        pass
+    return ""
+
+
+def read_all(d):
+    texts, skipped = {}, set()
+    for p in sorted(Path(d).rglob("*")):
+        if p.is_file() and ".git" not in p.parts:
+            t = read_any(p)
+            if t.strip():
+                texts[str(p.relative_to(d))] = t
+            else:
+                skipped.add(p.suffix.lower() or "?")
+    return texts, skipped
+
+
+def direct(url):  # share link -> direct download link
+    u = urllib.parse.urlparse(url); h, kind = u.netloc.lower(), u.path.split("/")[1:2] or [""]
+    m = re.search(r"/d/([\w-]+)", u.path) or re.search(r"[?&]id=([\w-]+)", u.query)
+    if h == "docs.google.com" and m and kind[0] in ("document", "spreadsheets", "presentation"):
+        end = {"document": "export?format=txt", "spreadsheets": "export?format=csv", "presentation": "export/pptx"}[kind[0]]
+        return f"https://docs.google.com/{kind[0]}/d/{m[1]}/{end}"
+    if h == "drive.google.com" and m:
+        return f"https://drive.google.com/uc?export=download&id={m[1]}"
+    if h.endswith("dropbox.com"):
+        b = re.sub(r"[?&]dl=0", "", url)
+        return b + ("&" if "?" in b else "?") + "dl=1"
+    if h.endswith(("1drv.ms", "onedrive.live.com")):
+        return "https://api.onedrive.com/v1.0/shares/u!" + base64.urlsafe_b64encode(url.encode()).decode().rstrip("=") + "/root/content"
+    return url
+
+
+def public_https(url):  # refuse non-https and private/internal addresses
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or not u.hostname:
+        sys.exit("only https links are allowed")
+    try:
+        if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(u.hostname, None)):
+            sys.exit("that address is not public")
+    except socket.gaierror:
+        sys.exit("could not resolve that link's host")
+
+
+class Safe(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, hdrs, newurl):
+        public_https(newurl)
+        return super().redirect_request(req, fp, code, msg, hdrs, newurl)
+
+
+def unpack(f, d):  # zip / tar -> files (safe extraction, size capped)
+    if zipfile.is_zipfile(f):
+        with zipfile.ZipFile(f) as z:
+            if sum(i.file_size for i in z.infolist()) > 500_000_000:
+                sys.exit("archive is too large when unpacked")
+            z.extractall(d)
+    elif tarfile.is_tarfile(f):
+        try:
+            with tarfile.open(f) as t:
+                t.extractall(d, filter="data")
+        except TypeError:
+            sys.exit("tar files need Python 3.12 or newer; use a zip instead")
+    else:
+        return
+    Path(f).unlink()
+
+
+def fetch(link):  # any public link -> directory of files
+    d = tempfile.mkdtemp()
+    if "drive.google.com" in link and "/folders/" in link:
+        LOG("[LOAD] downloading a Google Drive folder with gdown ...")
+        try:
+            sh("gdown", "--folder", link, "-O", d, "-q", t=1800)
+        except FileNotFoundError:
+            sys.exit("Drive folders need gdown (pip install gdown), or share one zip file instead")
+        return d
+    url = direct(link); public_https(url)
+    LOG(f"[LOAD] downloading from {urllib.parse.urlparse(url).netloc} ...")
+    with urllib.request.build_opener(Safe).open(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60) as r:
+        ctype = r.headers.get("Content-Type", "").split(";")[0]
+        name = re.sub(r"[^\w.-]", "_", r.headers.get_filename() or Path(urllib.parse.urlparse(url).path).name or "download")[:80]
+        if not Path(name).suffix:
+            name += mimetypes.guess_extension(ctype) or ".txt"
+        if ctype == "text/html" and "google.com" in url and "export" in url:
+            sys.exit("Google returned a web page: share the file as 'Anyone with the link can view', and keep large files under ~25 MB")
+        n = 0
+        with open(Path(d) / name, "wb") as f:
+            while chunk := r.read(1 << 20):
+                if STOP.is_set():
+                    raise Stopped
+                n += len(chunk)
+                if n > 100_000_000:
+                    sys.exit("download is larger than 100 MB")
+                f.write(chunk)
+    unpack(Path(d) / name, d)
+    return d
+
+
+def source(arg, ref):  # -> (dir, name, url, is_code_repo)
+    arg = arg.strip(); gh = GH.match(arg)
+    if Path(arg).is_dir():
+        d = tempfile.mkdtemp() + "/r"
+        if (Path(arg) / ".git").exists():
+            if sh("git", "status", "--porcelain", cwd=arg).strip():
+                sys.exit("the clone has uncommitted changes; tasks must start from an unmodified commit")
+            shutil.copytree(arg, d, symlinks=True)
+            m = GH.match((E.get("REPO_URL") or sh("git", "config", "--get", "remote.origin.url", cwd=arg)).strip())
+            return d, (m[1] if m else Path(arg).name), (f"https://github.com/{m[1]}" if m else arg), True
+        shutil.copytree(arg, d)
+        return d, Path(arg).name, arg, False
+    if gh:
+        repo = gh[1]
+        d = clone(f"https://github.com/{repo}", shallow=repo not in REPOS)
+        if repo in REPOS:  # Docker-validated mode starts from a release tag
+            try:
+                ref = ref or sh("git", "describe", "--tags", "--abbrev=0", cwd=d).strip()
+            except sp.CalledProcessError:
+                pass
+            if ref:
+                sh("git", "checkout", "-q", ref, cwd=d)
+        return d, repo, f"https://github.com/{repo}", True
+    u = urllib.parse.urlparse(arg)
+    return fetch(arg), (u.netloc + u.path)[:60], f"{u.scheme}://{u.netloc}{u.path}", False  # query string may hold a share token: not stored
+
+
+# ---------- code tasks ----------
 def scan(d, validated):
     exts, items = ({".py"} if validated else EXTS), []
     texts = {}
@@ -170,13 +351,14 @@ def apply(d, edits):
 
 
 def patch_of(d, edits):
-    try:
-        apply(d, edits); sh("git", "add", "-N", ".", cwd=d)
-        return sh("git", "diff", cwd=d) or None
-    except (ValueError, SyntaxError, KeyError, TypeError, AttributeError, OSError, sp.CalledProcessError):
-        return None
-    finally:
-        sh("git", "reset", "-q", "--hard", cwd=d); sh("git", "clean", "-fdq", cwd=d)
+    with PL:  # the working copy is shared between threads
+        try:
+            apply(d, edits); sh("git", "add", "-N", ".", cwd=d)
+            return sh("git", "diff", cwd=d) or None
+        except (ValueError, SyntaxError, KeyError, TypeError, AttributeError, OSError, sp.CalledProcessError):
+            return None
+        finally:
+            sh("git", "reset", "-q", "--hard", cwd=d); sh("git", "clean", "-fdq", cwd=d)
 
 
 def f2p_ids(src, tf):
@@ -224,38 +406,11 @@ def build(dest, t, patch, meta):
         (d / s).chmod(0o755)
 
 
-def norm(u):
-    u = u.strip().removesuffix(".git").rstrip("/")
-    m = re.match(r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+)$", u)
-    return m[1] if m else sys.exit("enter a public GitHub repo URL like https://github.com/owner/repo")
-
-
-def source(arg, ref):  # -> (working copy at the starting commit, "owner/repo")
-    if Path(arg).is_dir():
-        if sh("git", "status", "--porcelain", cwd=arg).strip():
-            sys.exit("the clone has uncommitted changes; tasks must start from an unmodified commit")
-        d = tempfile.mkdtemp() + "/r"
-        shutil.copytree(arg, d, symlinks=True)
-        return d, norm(E.get("REPO_URL") or sh("git", "config", "--get", "remote.origin.url", cwd=arg))
-    repo = norm(arg)
-    d = clone(f"https://github.com/{repo}", shallow=repo not in REPOS)
-    if repo in REPOS:  # Docker-validated mode starts from a release tag
-        try:
-            ref = ref or sh("git", "describe", "--tags", "--abbrev=0", cwd=d).strip()
-        except sp.CalledProcessError:
-            pass
-        if ref:
-            sh("git", "checkout", "-q", ref, cwd=d)
-    return d, repo
-
-
 def baseline(meta):  # build the task image once; the existing suite must pass offline at this commit
     cfg, tag = REPOS[meta["repo"]], "repo-bench-" + meta["sha"][:12]
     try:
-        sp.run(["docker", "build", "-q", "-t", tag, "-"], input=DOCKER.format(image=cfg["image"], url=meta["url"], sha=meta["sha"], install=cfg["install"]),
-               text=True, check=True, capture_output=True, timeout=1800)
-        out = sp.run(["docker", "run", "--rm", "--network", "none", tag, *cfg["test"].split(), cfg["testdir"]],
-                     capture_output=True, text=True, timeout=3600).stdout
+        sh("docker", "build", "-q", "-t", tag, "-", inp=DOCKER.format(image=cfg["image"], url=meta["url"], sha=meta["sha"], install=cfg["install"]), t=1800)
+        out = sh("docker", "run", "--rm", "--network", "none", tag, *cfg["test"].split(), cfg["testdir"], t=3600, check=False)
     except (FileNotFoundError, sp.CalledProcessError):
         sys.exit("Docker is not available or the image failed to build (run this inside a Codespace or on a machine with Docker)")
     bad = re.findall(r"^(?:FAILED|ERROR) .+$", out, re.M)
@@ -264,74 +419,137 @@ def baseline(meta):  # build the task image once; the existing suite must pass o
     return sorted(parse(out))
 
 
+# ---------- shared steps ----------
+def save(name, meta, tasks):
+    DATA.mkdir(parents=True, exist_ok=True)
+    m = {k: x for k, x in meta.items() if k != "p2p"} if name == "draft" else meta
+    (DATA / f"{name}_dataset.json").write_text(json.dumps({"meta": m, "tasks": tasks}, indent=1))
+
+
+def review(drafts, view, keys, bad):  # agent 2: approve / fix / drop, all drafts in one call
+    good, rej = [], []
+    LOG(f"[AGENT 2] reviewing {len(drafts)} drafts for mistakes, vague wording and duplicates ...")
+    for vd in (llm("ver", VER_SYS, json.dumps(view), 0).get("verdicts", []) if drafts else []):
+        k = vd.get("i")
+        if not (isinstance(k, int) and 0 <= k < len(drafts)):
+            continue
+        t, iss = drafts[k], vd.get("issues", [])
+        if not vd.get("ok"):
+            fx = vd.get("fixed") or {}
+            t = {**t, **{a: fx[a] for a in keys if a in fx}, "fixed": True}
+            r = "agent 2 dropped it" if not fx else bad(t)
+            if r:
+                LOG(f"[AGENT 2] '{t.get('title')}': dropped ({r}; {iss})")
+                rej.append({"title": t.get("title"), "stage": "agent2", "reason": r, "issues": iss}); continue
+            LOG(f"[AGENT 2] '{t.get('title')}': fixed ({iss})")
+        else:
+            LOG(f"[AGENT 2] '{t.get('title')}': approved")
+        good.append({**t, "issues": iss})
+    return good, rej
+
+
+def finalize(good, n):  # spread across categories, number the tasks
+    by = {}
+    for t in good:
+        by.setdefault(t.get("category") or "general", []).append(t)
+    final = [dict(t, id=f"task_{i + 1}") for i, t in enumerate([t for g in zip_longest(*by.values()) for t in g if t][:n])]
+    if len(final) < n:
+        LOG(f"[WARN] only {len(final)} of {n} tasks survived review; run again for more")
+    return final
+
+
 def gen(arg, n=5, ref=None):
-    d, repo = source(arg, ref)
-    v = repo in REPOS
+    d, name, url, code = source(arg, ref)
+    pool = ThreadPoolExecutor(1)
     try:
-        meta = {"repo": repo, "url": f"https://github.com/{repo}", "sha": sh("git", "rev-parse", "HEAD", cwd=d).strip(), "mode": "harbor" if v else "dataset"}
-        LOG(f"[SCAN] {repo} at commit {meta['sha'][:10]}. Mode: " + ("Docker-validated Harbor tasks" if v else "dataset only (no Docker validation for this repo)"))
-        if v:
-            LOG("[BASELINE] building the Docker image and running the repo's existing tests offline (can take several minutes) ...")
-            meta["p2p"] = baseline(meta)
-            LOG(f"[BASELINE] {len(meta['p2p'])} existing tests pass at this commit")
-        texts, digest = scan(d, v)
-        if not digest:
-            sys.exit("no readable source code found in this repo")
-        LOG(f"[SCAN] read {len(texts)} source files; sending a {len(digest)}-character digest to agent 1")
-        LOG("[AGENT 1] inventing feature ideas ...")
-        ideas = llm("gen", IDEA_SYS, json.dumps({"n": n + 2, "digest": digest}), 0.5).get("ideas", [])
-        LOG(f"[AGENT 1] got {len(ideas)} ideas; writing reference solutions and tests ...")
-        src = [{"i": i, "idea": x, "source": ex(x, texts)} for i, x in enumerate(ideas)]
-        impl = llm("gen", impl_sys(v), json.dumps(src), 0.2).get("tasks", [])
-        drafts, rej = [], []
-        for t in impl:
-            if isinstance(t.get("i"), int) and 0 <= t["i"] < len(ideas):
-                t = {**ideas[t["i"]], **t}
-                r = why_bad(d, t, v)
-                LOG(f"[CHECK] draft '{t.get('title')}': " + (f"rejected ({r})" if r else "passes automatic checks"))
-                (rej.append({"title": t.get("title"), "stage": "automatic-checks", "reason": r}) if r else drafts.append(t))
-        DATA.mkdir(parents=True, exist_ok=True)
-        (DATA / "draft_dataset.json").write_text(json.dumps({"meta": {k: x for k, x in meta.items() if k != "p2p"}, "tasks": drafts}, indent=1))
-
-        LOG(f"[AGENT 2] reviewing {len(drafts)} drafts for bugs, vague wording and duplicates ...")
-        view = [{"i": i, "instruction": t["instruction"], "edits": t["edits"], "test": t["test"], "source": ex(t, texts)} for i, t in enumerate(drafts)]
-        good = []
-        for vd in (llm("ver", VER_SYS, json.dumps(view), 0).get("verdicts", []) if drafts else []):
-            k = vd.get("i")
-            if not (isinstance(k, int) and 0 <= k < len(drafts)):
-                continue
-            t = drafts[k]
-            if not vd.get("ok"):
-                fx = vd.get("fixed") or {}
-                t = {**t, **{a: fx[a] for a in ("instruction", "edits", "test") if a in fx}, "fixed": True}
-                r = "agent 2 dropped it" if not fx else why_bad(d, t, v)
-                if r:
-                    LOG(f"[AGENT 2] '{t.get('title')}': dropped ({r}; issues: {vd.get('issues', [])})")
-                    rej.append({"title": t.get("title"), "stage": "agent2", "reason": r, "issues": vd.get("issues", [])}); continue
-                LOG(f"[AGENT 2] '{t.get('title')}': fixed ({vd.get('issues', [])})")
-            else:
-                LOG(f"[AGENT 2] '{t.get('title')}': approved")
-            good.append({**t, "issues": vd.get("issues", [])})
-        by = {}
-        for t in good:
-            by.setdefault(t["category"], []).append(t)
-        final = [dict(t, id=f"task_{i + 1}") for i, t in enumerate([t for grp in zip_longest(*by.values()) for t in grp if t][:n])]  # spread across categories
-        if not v:
-            final = [{**t, "source": ex(t, texts)} for t in final]
-        if len(final) < n:
-            LOG(f"[WARN] only {len(final)} of {n} tasks survived review; run again for more")
-        (DATA / "final_dataset.json").write_text(json.dumps({"meta": meta, "tasks": final}, indent=1))
-        (DATA / "rejected.json").write_text(json.dumps(rej, indent=1))
-        if v:
-            for t in final:
-                LOG(f"[BUILD] writing Harbor task folder {t['id']} ...")
-                build(OUT / "tasks" / t["id"], t, patch_of(d, t["edits"]), meta)
-        LOG(f"[DATASET] saved final_dataset.json: {len(final)} verified tasks, {len(rej)} rejected")
-        return meta["mode"]
+        return gen_code(d, name, url, n, pool) if code else gen_qa(d, name, url, n)
     finally:
-        shutil.rmtree(d, ignore_errors=True)
+        pool.shutdown(wait=False); shutil.rmtree(d, ignore_errors=True)
 
 
+def gen_code(d, repo, url, n, pool):
+    v = repo in REPOS
+    meta = {"repo": repo, "url": url, "sha": sh("git", "rev-parse", "HEAD", cwd=d).strip(), "mode": "harbor" if v else "dataset"}
+    LOG(f"[SCAN] {repo} at commit {meta['sha'][:10]}. Mode: " + ("Docker-validated Harbor tasks" if v else "code tasks judged by a model (no Docker setup for this repo)"))
+    bl = pool.submit(baseline, meta) if v else None
+    if v:
+        LOG("[BASELINE] building the Docker image and running the existing tests in the background ...")
+    texts, digest = scan(d, v)
+    if not digest:
+        sys.exit("no readable source code found in this repo")
+    LOG(f"[SCAN] read {len(texts)} source files; sending a {len(digest)}-character digest to agent 1")
+    LOG("[AGENT 1] inventing feature ideas ...")
+    ideas = llm("gen", IDEA_SYS, json.dumps({"n": n + 2, "digest": digest}), 0.5).get("ideas", [])
+    LOG(f"[AGENT 1] got {len(ideas)} ideas; writing reference solutions and tests ...")
+    impl = llm("gen", impl_sys(v), json.dumps([{"i": i, "idea": x, "source": ex(x, texts)} for i, x in enumerate(ideas)]), 0.2).get("tasks", [])
+    drafts, rej = [], []
+    for t in impl:
+        if isinstance(t.get("i"), int) and 0 <= t["i"] < len(ideas):
+            t = {**ideas[t["i"]], **t}
+            r = why_bad(d, t, v)
+            LOG(f"[CHECK] draft '{t.get('title')}': " + (f"rejected ({r})" if r else "passes automatic checks"))
+            (rej.append({"title": t.get("title"), "stage": "automatic-checks", "reason": r}) if r else drafts.append(t))
+    save("draft", meta, drafts)
+    view = [{"i": i, "instruction": t["instruction"], "edits": t["edits"], "test": t["test"], "source": ex(t, texts)} for i, t in enumerate(drafts)]
+    good, r2 = review(drafts, view, ("instruction", "edits", "test"), lambda t: why_bad(d, t, v))
+    final = finalize(good, n)
+    if v:
+        meta["p2p"] = bl.result()
+        LOG(f"[BASELINE] {len(meta['p2p'])} existing tests pass at this commit")
+        for t in final:
+            LOG(f"[BUILD] writing Harbor task folder {t['id']} ...")
+            build(OUT / "tasks" / t["id"], t, patch_of(d, t["edits"]), meta)
+    else:
+        final = [{**t, "source": ex(t, texts)} for t in final]
+    return done(meta, final, rej + r2)
+
+
+def why_qa(texts, t):
+    try:
+        norm = lambda x: re.sub(r"\s+", " ", x)
+        body, q = norm(texts[t["file"]]), norm(t["quote"]).strip()
+        i = body.find(q)
+        if not (t["instruction"].strip() and t["answer"].strip() and q):
+            return "empty question, answer or quote"
+        if i < 0:
+            return "quote not found in the file (possible invention)"
+        t["source"] = {t["file"]: body[max(0, i - 2500): i + len(q) + 2500]}
+    except (KeyError, TypeError, AttributeError):
+        return "invalid draft"
+
+
+def gen_qa(d, name, url, n):
+    texts, skipped = read_all(d)
+    LOG(f"[LOAD] read {len(texts)} readable files" + (f"; skipped types: {', '.join(sorted(skipped))}" if skipped else ""))
+    if not texts:
+        sys.exit("no readable text found in this data (PDFs need poppler's pdftotext)")
+    per, digest = max(400, 12000 // len(texts)), ""
+    for p, t in sorted(texts.items(), key=lambda x: -len(x[1])):
+        b = f"### {p}\n{t[:per]}\n"
+        if len(digest) + len(b) > 12000:
+            break
+        digest += b
+    meta = {"repo": name, "url": url, "mode": "qa", "sha": hashlib.sha256(json.dumps(sorted((k, len(v)) for k, v in texts.items())).encode()).hexdigest()[:12]}
+    LOG(f"[AGENT 1] writing grounded questions and answers from a {len(digest)}-character digest ...")
+    drafts, rej = [], []
+    for t in llm("gen", QA_SYS, json.dumps({"n": n + 2, "data": digest}), 0.4).get("tasks", []):
+        r = why_qa(texts, t)
+        LOG(f"[CHECK] draft '{t.get('title')}': " + (f"rejected ({r})" if r else "quote found in the data"))
+        (rej.append({"title": t.get("title"), "stage": "automatic-checks", "reason": r}) if r else drafts.append(t))
+    save("draft", meta, drafts)
+    view = [{"i": i, "instruction": t["instruction"], "answer": t["answer"], "source": t["source"]} for i, t in enumerate(drafts)]
+    good, r2 = review(drafts, view, ("instruction", "answer"), lambda t: why_qa(texts, t))
+    return done(meta, finalize(good, n), rej + r2)
+
+
+def done(meta, final, rej):
+    save("final", meta, final)
+    (DATA / "rejected.json").write_text(json.dumps(rej, indent=1))
+    LOG(f"[DATASET] saved final_dataset.json: {len(final)} verified tasks, {len(rej)} rejected")
+    return meta["mode"]
+
+
+# ---------- Harbor checks and AI test ----------
 def run(task, agent, tag):
     log = OUT / "logs" / f"{Path(task).name}_{tag}"
     shutil.rmtree(log, ignore_errors=True)
@@ -340,14 +558,13 @@ def run(task, agent, tag):
                      stdout=sp.PIPE, stderr=sp.STDOUT, text=True)
     except FileNotFoundError:
         sys.exit('Harbor is not installed: pip install "harbor==0.25.*"')
-    timer = threading.Timer(3600, p.kill); timer.start()
-    try:
-        for line in p.stdout:
-            if line.strip():
-                LOG("   harbor| " + line.rstrip()[:160])
-        p.wait()
-    finally:
-        timer.cancel()
+    watch(p, 3600)
+    for line in p.stdout:
+        if line.strip():
+            LOG(f"   harbor[{Path(task).name}]| " + line.rstrip()[:150])
+    p.wait()
+    if STOP.is_set():
+        raise Stopped
     r = sorted(log.rglob("reward.txt"))
     return float(r[0].read_text()) if r else None  # None = environment crash
 
@@ -367,60 +584,67 @@ def mutate(patch):  # break one condition on an added non-test code line of solu
                     return "".join(lines)
 
 
+def check_one(t):
+    LOG(f"[CHECK] {t.name}: Harbor without the solution (nop, must score 0), then with it (oracle, must score 1) ...")
+    nop, orc, mut = run(t, "nop", "nop"), run(t, "oracle", "oracle"), None
+    m = mutate((t / "solution/solution.patch").read_text())
+    if m:
+        LOG(f"[CHECK] {t.name}: breaking the solution on purpose (must score below 1) ...")
+        w = OUT / "work" / t.name
+        shutil.rmtree(w, ignore_errors=True); shutil.copytree(t, w)
+        (w / "solution/solution.patch").write_text(m)
+        mut = run(w, "oracle", "mutation")
+    row = {"task": t.name, "nop": nop, "oracle": orc, "mutation": mut, "ok": nop == 0 and orc == 1 and mut is not None and mut < 1}
+    LOG(f"[CHECK] {t.name}: nop={nop} oracle={orc} mutation={mut} -> " + ("VALID" if row["ok"] else "INVALID"))
+    return row
+
+
 def check():
-    res = []
     if not (OUT / "tasks").exists():
         return False
-    for t in sorted((OUT / "tasks").iterdir()):
-        LOG(f"[CHECK] {t.name}: running Harbor without the solution (nop, must score 0) ...")
-        nop = run(t, "nop", "nop")
-        LOG(f"[CHECK] {t.name}: running Harbor with the reference solution (oracle, must score 1) ...")
-        orc, mut = run(t, "oracle", "oracle"), None
-        m = mutate((t / "solution/solution.patch").read_text())
-        if m:
-            LOG(f"[CHECK] {t.name}: breaking the solution on purpose (mutation test, must score below 1) ...")
-            w = OUT / "work" / t.name
-            shutil.rmtree(w, ignore_errors=True); shutil.copytree(t, w)
-            (w / "solution/solution.patch").write_text(m)
-            mut = run(w, "oracle", "mutation")
-        res.append({"task": t.name, "nop": nop, "oracle": orc, "mutation": mut, "ok": nop == 0 and orc == 1 and mut is not None and mut < 1})
-        LOG(f"[CHECK] {t.name}: nop={nop} oracle={orc} mutation={mut} -> " + ("VALID" if res[-1]["ok"] else "INVALID"))
+    res = pmap(check_one, sorted((OUT / "tasks").iterdir()))
     (OUT / "validation.json").write_text(json.dumps(res, indent=1))
     return all(r["ok"] for r in res)
 
 
-def test():
-    D = json.loads((DATA / "final_dataset.json").read_text()); meta, rows = D["meta"], []
-    if meta.get("mode", "harbor") == "dataset":
-        for t in D["tasks"]:
+def test_one(t, mode):  # code (judged) and Q&A tasks
+    qa = mode == "qa"
+    LOG(f"[AI TEST] {t['id']}: the AI under test works on it ...")
+    r = llm("sut", SOLVE_QA if qa else SOLVE_SYS, json.dumps({"task": t["instruction"], "source": t["source"]}))
+    ans = r.get("answer", "") if qa else r.get("edits", [])
+    j = llm("ver", JUDGE_SYS, json.dumps({"task": t["instruction"], "reference": t["answer"] if qa else t["edits"], "answer": ans}), 0)
+    row = {"id": t["id"], "answer" if qa else "edits": ans, "pass": bool(j.get("pass")), "reason": j.get("reason", "")}
+    LOG(f"[AI TEST] {t['id']}: " + ("PASS" if row["pass"] else "FAIL") + f" - {row['reason']}")
+    return row
+
+
+def test_harbor(D):
+    meta, v = D["meta"], OUT / "validation.json"
+    good = {r["task"] for r in json.loads(v.read_text()) if r["ok"]} if v.exists() else None
+    d = clone(meta["url"], meta["sha"])
+    try:
+        texts, _ = scan(d, True)
+
+        def one(t):
             LOG(f"[AI TEST] {t['id']}: the AI under test writes its solution ...")
-            edits = llm("sut", SOLVE_SYS, json.dumps({"task": t["instruction"], "source": t["source"]})).get("edits", [])
-            LOG(f"[AI TEST] {t['id']}: a judge compares it with the reference ...")
-            j = llm("ver", JUDGE_SYS, json.dumps({"task": t["instruction"], "reference": t["edits"], "answer": edits}), 0)
-            rows.append({"id": t["id"], "edits": edits, "pass": bool(j.get("pass")), "reason": j.get("reason", "")})
-            LOG(f"[AI TEST] {t['id']}: " + ("PASS" if rows[-1]["pass"] else "FAIL") + f" - {rows[-1]['reason']}")
-    else:
-        v = OUT / "validation.json"
-        good = {r["task"] for r in json.loads(v.read_text()) if r["ok"]} if v.exists() else None
-        d = clone(meta["url"], meta["sha"])
-        try:
-            texts, _ = scan(d, True)
-            for t in D["tasks"]:
-                if good is not None and t["id"] not in good:
-                    continue
-                LOG(f"[AI TEST] {t['id']}: the AI under test writes its solution ...")
-                edits = llm("sut", SOLVE_SYS, json.dumps({"task": t["instruction"], "source": ex(t, texts)})).get("edits", [])
-                patch, reward = patch_of(d, edits), None
-                if patch:
-                    LOG(f"[AI TEST] {t['id']}: grading its patch with the hidden tests in Docker ...")
-                    build(OUT / "eval" / t["id"], t, patch, meta)
-                    reward = run(OUT / "eval" / t["id"], "oracle", "ai")
-                else:
-                    LOG(f"[AI TEST] {t['id']}: its edits did not apply cleanly (counts as a fail)")
-                rows.append({"id": t["id"], "edits": edits, "reward": reward})
-                LOG(f"[AI TEST] {t['id']}: reward {reward}")
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
+            edits = llm("sut", SOLVE_SYS, json.dumps({"task": t["instruction"], "source": ex(t, texts)})).get("edits", [])
+            patch, reward = patch_of(d, edits), None
+            if patch:
+                LOG(f"[AI TEST] {t['id']}: grading its patch with the hidden tests in Docker ...")
+                build(OUT / "eval" / t["id"], t, patch, meta)
+                reward = run(OUT / "eval" / t["id"], "oracle", "ai")
+            else:
+                LOG(f"[AI TEST] {t['id']}: its edits did not apply cleanly (counts as a fail)")
+            LOG(f"[AI TEST] {t['id']}: reward {reward}")
+            return {"id": t["id"], "edits": edits, "reward": reward}
+        return pmap(one, [t for t in D["tasks"] if good is None or t["id"] in good])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def test():
+    D = json.loads((DATA / "final_dataset.json").read_text()); mode = D["meta"].get("mode", "harbor")
+    rows = test_harbor(D) if mode == "harbor" else pmap(lambda t: test_one(t, mode), D["tasks"])
     (DATA / "ai_answers.json").write_text(json.dumps(rows, indent=1))
     LOG(f"[DONE] AI solved {sum(r.get('reward') == 1 or r.get('pass') is True for r in rows)} of {len(rows)} tasks")
 
