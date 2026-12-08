@@ -25,9 +25,9 @@ def collect(data, out, mode):
         pf = out / "tasks" / t["id"] / "solution/solution.patch"
         a = ans.get(t["id"]) or {}
         tasks.append({"id": t["id"], "title": t.get("title"), "category": t.get("category"), "instruction": t["instruction"],
-                      "reference": (pf.read_text() if pf.exists() else json.dumps(t["edits"], indent=1))[:4000],
+                      "reference": (t.get("answer") or (pf.read_text() if pf.exists() else json.dumps(t.get("edits"), indent=1)))[:4000],
                       "issues": t.get("issues", []), "validation": val.get(t["id"]),
-                      "ai": {k: v for k, v in a.items() if k != "edits"}, "ai_answer": json.dumps(a.get("edits", ""), indent=1)[:3000] if a else ""})
+                      "ai": {k: v for k, v in a.items() if k not in ("edits", "answer")}, "ai_answer": (a.get("answer") or json.dumps(a.get("edits", ""), indent=1))[:3000] if a else ""})
     return {"meta": meta, "mode": mode, "tasks": tasks, "rejected": len(J(data / "rejected.json"))}
 
 
@@ -41,6 +41,7 @@ def work(job, b, jid):
         app.use({"gen": {"endpoint": b.get("endpoint"), "key": b.get("key"), "model": b.get("model")},
                  "ver": {"endpoint": b.get("ver_endpoint"), "key": b.get("ver_key"), "model": b.get("ver_model")},
                  "sut": {"endpoint": b.get("sut_endpoint"), "key": b.get("sut_key"), "model": b.get("sut_model")}})
+        app.STOP.clear()
         app.LOG = lambda m: emit(job, log=scrub(str(m)))
         run = Path("runs") / jid
         app.OUT, app.DATA = run / "out", run / "data"
@@ -49,6 +50,8 @@ def work(job, b, jid):
             app.check()
         app.test()
         emit(job, done=True, result=collect(app.DATA, app.OUT, mode))
+    except app.Stopped:
+        emit(job, stopped=True)
     except SystemExit as e:
         emit(job, error=scrub(str(e.code)))
     except Exception as e:
@@ -77,7 +80,7 @@ class H(BaseHTTPRequestHandler):
         try:
             while True:
                 with COND:
-                    if i >= len(job) and job and ("done" in job[-1] or "error" in job[-1]):
+                    if i >= len(job) and job and any(k in job[-1] for k in ("done", "error", "stopped")):
                         return
                     while i >= len(job):
                         if not COND.wait(15):
@@ -92,6 +95,14 @@ class H(BaseHTTPRequestHandler):
             return
 
     def do_POST(self):
+        if self.path == "/stop":
+            try:
+                job = JOBS.get(json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))).get("job"))
+            except ValueError:
+                job = None
+            if job is not None:
+                app.STOP.set(); emit(job, log="[STOP] stop requested: finishing the current step and shutting down ...")
+            return self.reply(200, {"ok": True})
         if self.path != "/start":
             return self.reply(404, {"error": "not found"})
         try:
