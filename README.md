@@ -51,46 +51,6 @@ flowchart TD
     P --> R["Results and live logs"]
     Q --> R
 ```
-
-### 🔁 Request Lifecycle
-
-```mermaid
-sequenceDiagram
-    actor U as You
-    participant UI as Browser UI
-    participant S as server.py
-    participant A as app.py
-    participant L as AI Provider
-    participant H as Docker and Harbor
-    U->>UI: Source link and one-time API key
-    UI->>S: POST /start
-    S-->>UI: Job id
-    UI->>S: GET /stream (SSE)
-    S->>A: Run pipeline in background thread
-    A->>L: Agent 1 and Agent 2 calls
-    A->>H: Baseline, nop, oracle, mutation (click only)
-    A-->>S: Log lines
-    S-->>UI: Live events
-    U->>UI: Press Stop (optional)
-    UI->>S: POST /stop
-    S->>A: Stop signal, processes killed
-    S-->>UI: Final results
-```
-
-### ⏱️ Run States
-
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Running: Launch
-    Running --> Finished: all stages done
-    Running --> Stopped: Stop pressed
-    Running --> Failed: error
-    Finished --> Idle
-    Stopped --> Idle
-    Failed --> Idle
-```
-
 ---
 
 ## 🔌 Supported Data Sources
